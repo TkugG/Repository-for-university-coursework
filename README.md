@@ -1,196 +1,126 @@
-# 🚀 Smart IT Helpdesk & Notification System
-### Custom OOP PHP 8.2+ (No Framework) • PSR-4 • PDO • MVC • Observer Pattern • Email Notification Engine
+# OpsDeck — Smart IT & Facility Helpdesk
 
-ระบบบริหารจัดการงานแจ้งซ่อมฝ่ายไอที (IT Helpdesk) และระบบแจ้งเตือนอัตโนมัติ ออกแบบและพัฒนาด้วยสถาปัตยกรรม **Pure Object-Oriented PHP 8.2+ (ไม่ใช้ Framework)** ตามมาตรฐาน **PSR-4**, **Repository Pattern**, **Service Layer (State Machine)**, **Event Dispatcher & Observer Pattern**, พร้อมระบบส่งอีเมลแจ้งเตือนผ่าน **Email Notification Engine (PHPMailer / HTML Templates)** ครอบคลุมการทำงาน 3 บทบาท (User, Technician, Admin)
-
----
-
-## 🌟 จุดเด่นของสถาปัตยกรรม (Architecture Highlights)
-
-1. **Custom MVC + Service + Repository Pattern:**
-   - แยก **Business Logic** ออกจาก Controller อย่างชัดเจน
-   - **Repository Layer** ทำหน้าที่เป็น Data Access Object (DAO) จัดการ Query ทั้งหมด
-   - **Service Layer (`TicketStatusService`)** ควบคุมกฎการเปลี่ยนสถานะ (State Machine Validation) พร้อม Database Transaction
-2. **Event-Driven Observer Pattern:**
-   - เมื่อสถานะของ Ticket เปลี่ยนแปลง จะยิง Domain Events ผ่าน `EventDispatcher`
-   - `TicketObserver` ทำหน้าที่ดักจับ Event และเรียก `EmailNotificationService` ส่งอีเมล HTML อัตโนมัติ
-3. **Email Notification Engine:**
-   - ส่งอีเมลแจ้งเตือนอัตโนมัติพร้อม Responsive HTML Email Templates สำหรับทุกขั้นตอน
-   - รองรับโหมด `log` (บันทึกไฟล์ HTML ใน `storage/mail/`), `smtp` (PHPMailer SMTP), และ native `mail()`
-4. **Role-Based Access Control (RBAC):**
-   - ตรวจสอบสิทธิ์อย่างรัดกุมผ่าน `AuthMiddleware` และ `RoleMiddleware`
-   - มีฟังก์ชัน **1-Click Quick Demo Switcher** สลับบทบาททดสอบระหว่าง Admin, Technician, และ User ได้ทันทีในคลิกเดียว
-5. **Database Flexibility:**
-   - ออกแบบสำหรับ **MySQL 8.0** (`schema.sql`)
-   - รองรับ **SQLite Auto-Fallback** อัตโนมัติ (หากยังไม่ได้เปิด XAMPP MySQL ระบบจะสลับไปใช้ SQLite พร้อมสร้างตารางและ Mock Data ให้อัตโนมัติทันที ทำให้ Run ได้ 100% ทันทีไม่ต้องตั้งค่า)
+ระบบบริหารจัดการงานแจ้งซ่อมฝ่ายไอทีและงานอาคารแบบครบวงจร พัฒนาด้วย **Custom OOP PHP 8.2+ (ไม่ใช้ Framework)** ตามสถาปัตยกรรม **MVC + Service Layer (State Machine) + Repository Pattern + Event Observer** รองรับ 3 บทบาท (**User / Technician / Admin**) พร้อมฐานข้อมูล **MariaDB/MySQL** และ **SQLite Auto-Fallback**
 
 ---
 
-## 📁 โครงสร้างโปรเจกต์ (PSR-4 Directory Structure)
+## Key Features
 
-```text
-smart-it-helpdesk/
-├── composer.json                  # Composer PSR-4 & PHPMailer
-├── schema.sql                     # MySQL 8.0 Schema DDL & Seed Data
-├── .env.example                   # Environment Template
-├── .env                           # Active Configuration
-├── test_app.php                   # Automated Test Suite Runner
-├── public/                        # Document Root
-│   ├── index.php                  # Application Entry Point & Router
-│   ├── .htaccess                  # Apache URL Rewrite Rule
-│   └── assets/
-│       ├── css/style.css          # Custom Stylesheet
-│       └── js/app.js              # Vanilla JS & Fetch API Helper
-├── src/                           # PSR-4 Root (App\)
-│   ├── Core/                      # Core Framework Engine
-│   │   ├── Config.php             # .env Parser & Getter
-│   │   ├── Database.php           # PDO Singleton (MySQL + SQLite Fallback)
-│   │   ├── Request.php            # HTTP Request Abstraction
-│   │   ├── Response.php           # HTTP Response & View Renderer
-│   │   ├── Router.php             # Custom HTTP Router & Middleware Dispatcher
-│   │   ├── Auth.php               # Session Authentication & CSRF
-│   │   ├── EventDispatcher.php    # Event Bus (Observer Pattern)
-│   │   └── Middleware/            # Middleware Pipeline
-│   │       ├── AuthMiddleware.php
-│   │       ├── RoleMiddleware.php
-│   │       └── CsrfMiddleware.php
-│   ├── Controllers/               # Controllers
-│   │   ├── AuthController.php     # Login, Register, Logout, Quick Login
-│   │   ├── TicketController.php   # User Dashboard, Create, Show, Rate, Reject
-│   │   ├── TechnicianController.php # Tech Dashboard, Repair Proof, Status
-│   │   ├── AdminController.php    # KPI Dashboard, Assign, Users, Categories, Mail Logs
-│   │   └── ApiController.php      # Fetch API JSON Endpoints
-│   ├── Services/                  # Business Logic Layer
-│   │   ├── TicketStatusService.php# State Machine Transition & Transaction
-│   │   ├── EmailNotificationService.php # HTML Email Engine & Transports
-│   │   └── FileUploadService.php  # Secure File/Image Upload
-│   ├── Repositories/              # Data Access Layer (Repository Pattern)
-│   │   ├── RepositoryInterface.php
-│   │   ├── UserRepository.php
-│   │   ├── CategoryRepository.php
-│   │   ├── TicketRepository.php
-│   │   ├── CommentRepository.php
-│   │   ├── StatusLogRepository.php
-│   │   └── RatingRepository.php
-│   ├── Enums/                     # PHP 8.2 Backed Enums
-│   │   ├── UserRole.php           # User, Technician, Admin
-│   │   ├── TicketStatus.php       # Open, Assigned, InProgress, Resolved, Closed
-│   │   └── TicketPriority.php     # Low, Medium, High, Critical
-│   └── Observers/                 # Domain Observers
-│       └── TicketObserver.php     # Listens to Ticket Events -> Sends Emails
-├── views/                         # Views & HTML Email Templates
-│   ├── layouts/                   # Layout Templates (Navbar, Footer, Flash, Main)
-│   ├── auth/                      # Login & Register
-│   ├── user/                      # User Views (Dashboard, Create, Show/Timeline)
-│   ├── technician/                # Technician Views (Dashboard, Job Detail)
-│   ├── admin/                     # Admin Views (Dashboard, Tickets, Users, Categories, Mail Logs)
-│   └── emails/                    # HTML Email Notification Templates
-│       ├── ticket_created.php
-│       ├── ticket_assigned.php
-│       ├── status_updated.php
-│       └── ticket_resolved.php
-└── storage/
-    ├── uploads/                   # Uploaded images / Repair proof photos
-    ├── logs/                      # Application audit logs
-    └── mail/                      # Outgoing HTML email copies for inspection
+- **9-Stage SLA Workflow:** ควบคุมสถานะใบงานด้วย PHP Backed Enum & State Machine (`pending_approval` → `approved` → `assigned` → `en_route` → `in_progress` → `waiting_parts` → `resolved` → `closed` / `cancelled`)
+- **3 Role Workspaces:**
+  - **User Portal:** เปิดใบแจ้งซ่อม, แนบไฟล์ (JPG/PNG/GIF/WEBP/PDF), แก้ไขใบงานขณะรออนุมัติ (`/tickets/{id}/edit`), ติดตามไทม์ไลน์, สื่อสารผ่านคอมเมนต์, ยกเลิกคำขอ, ตรวจรับและให้คะแนน 1–5 ดาว
+  - **Technician Console:** ดูคิวงานจัดเรียงตาม SLA/ความเร่งด่วน, อัปเดตสถานะหน้างาน, ขอเบิกอะไหล่จากคลัง, บันทึกสาเหตุ/วิธีแก้/ชั่วโมงทำงานจริง และส่งมอบงาน
+  - **Admin Dispatcher Console:** Dashboard สรุป KPI (SLA Compliance %, MTTR, CSAT) พร้อม Chart.js, คัดกรองและจ่ายงานช่าง, อนุมัติเบิกอะไหล่ (ตัดสต็อกแบบ Atomic), จัดการคลังอะไหล่/หมวดหมู่/ผู้ใช้งาน, และดูประวัติอีเมล (`/admin/mail-logs`)
+- **Account Management:** หน้าโปรไฟล์ส่วนตัวและเปลี่ยนรหัสผ่าน (`/profile`)
+- **OpsDeck UI Design System:** ออกแบบด้วย CSS ระบบตัวเอง (`public/assets/css/app.css`, zero Tailwind CDN) และ JavaScript แบบ `data-*` event delegation รองรับ Desktop & Mobile Drawer ไม่มี horizontal overflow
+
+```mermaid
+flowchart LR
+    A["pending_approval"] --> B["approved"]
+    A --> C["assigned"]
+    A --> X["cancelled"]
+    B --> C
+    B --> X
+    C --> D["en_route"]
+    C --> E["in_progress"]
+    C --> X
+    D --> E
+    D --> F["waiting_parts"]
+    E --> F
+    F --> E
+    E --> G["resolved"]
+    F --> G
+    G -->|"Confirm & Rate"| H["closed"]
+    G -->|"Reject"| E
 ```
 
 ---
 
-## 🗄️ ฐานข้อมูล (Database Schema)
+## Security Hardening
 
-โครงสร้างฐานข้อมูล 6 ตารางหลัก (ตัดฟิลด์ `line_user_id` ออกทั้งหมด):
-
-1. **`users`**: `(id, name, email [UK], password_hash, role ['user','technician','admin'], created_at)`
-2. **`categories`**: `(id, name, description)`
-3. **`tickets`**: `(id, user_id, category_id, technician_id [nullable], title, description, status ['open','assigned','in_progress','resolved','closed'], priority ['low','medium','high','critical'], created_at, updated_at, resolved_at, closed_at)`
-4. **`comments`**: `(id, ticket_id, user_id, body, image_path, created_at)`
-5. **`status_logs`**: `(id, ticket_id, changed_by, from_status, to_status, note, created_at)`
-6. **`ratings`**: `(id, ticket_id, score [1-5], feedback, created_at)`
-
----
-
-## 🔑 บัญชีผู้ใช้ตัวอย่าง (Demo Credentials)
-
-ทุกบัญชีใช้รหัสผ่านเดียวกันคือ: **`password123`**
-
-| Role | Email | ชื่อผู้ใช้ | สิทธิ์การเข้าถึง |
-|---|---|---|---|
-| **Admin** | `admin@helpdesk.local` | Admin Manager | สถิติภาพรวม KPI, จัดการ Ticket, มอบหมายงาน, จัดการ User & Category, Email Logs |
-| **Technician** | `tech1@helpdesk.local` | Somchai IT Support | รับงานซ่อม (Start Repair), อัปเดตงาน, แนบรูปถ่ายหลักฐานการซ่อม (Proof Photo) |
-| **Technician 2** | `tech2@helpdesk.local` | Wichai Network Engineer | ช่างเทคนิคคนที่ 2 สำหรับทดสอบมอบหมายงาน |
-| **User** | `user@helpdesk.local` | Somsri General User | เปิดใบแจ้งซ่อม, ติดตาม Stepper, ตรวจรับงาน, ให้คะแนนดาว 1-5, หรือส่งกลับไปซ่อมใหม่ (Reject) |
-
-> 💡 **เคล็ดลับ:** มีปุ่ม **1-Click Quick Demo Login** ทั้งบนหน้า Login และบน Navbar มุมขวาบน สามารถกดสลับ Role ไป-มา เพื่อทดสอบทั้ง 3 หน้าจอได้ทันทีโดยไม่ต้องจำรหัสผ่าน
+- **Authorization & IDOR Prevention:** รวมสิทธิ์ไว้ที่เดียว (`TicketStatusService::canViewTicket()` / `canCommentOnTicket()`) และ `TechnicianController::findAuthorizedJob()` ป้องกันการเข้าดู/แก้ไข/ปิดงานข้ามผู้ใช้หรือยึดใบงานที่ยังไม่ได้มอบหมาย
+- **CSRF & Safe Logout:** ป้องกัน CSRF ทุก route ที่เปลี่ยนข้อมูลรวมถึง `PATCH /api/tickets/{id}/status` (ตอบ `419`) และเปลี่ยน `/logout` เป็น `POST`
+- **XSS Protection:** Escape ทุก output ด้วย `e()`, ลบ inline `onclick` ทั้งหมดออกและเปลี่ยนไปใช้ `data-*` attributes
+- **Session & Auth Hardening:** `HttpOnly`, `SameSite=Lax`, `use_strict_mode=1`, `session_regenerate_id(true)` หลัง login, หมุน CSRF token และ Login Rate Limiter (5 ครั้ง / 5 นาที)
+- **Upload & Path Traversal Safety:** `/uploads/*` ต้องล็อกอินก่อนเข้าถึง, ตรวจชื่อไฟล์ด้วย regex + `realpath()`, ส่ง `X-Content-Type-Options: nosniff` และตรวจ MIME จริงด้วย `finfo`
+- **Atomic Inventory Deduction:** ตัดสต็อกอะไหล่ด้วยเงื่อนไขระดับ SQL (`WHERE stock_quantity >= :qty`) ป้องกัน race condition
+- **Security Headers & Open-Redirect Guard:** ส่ง `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy` และตรวจ redirect ด้วย `Response::isSafeRedirectPath()`
 
 ---
 
-## 🚦 กฎการเปลี่ยนสถานะ (Ticket State Machine Matrix)
+## Database Schema (9 Tables — Single Source of Truth)
 
-```
-[Open] ──(Admin Assign)──> [Assigned] ──(Tech Accept)──> [In Progress]
-                                                               │
-                                                       (Tech Resolve + Photo)
-                                                               │
-                                                               ▼
-                                                          [Resolved]
-                                                          │        │
-                                   (User Confirm & Rate)  │        │ (User Reject with Reason)
-                                                          ▼        ▼
-                                                       [Closed]  [In Progress]
-```
+`src/Core/SchemaManager.php` ดูแล migration และ seed data ให้สอดคล้องกันทั้ง **MariaDB/MySQL** (`schema.sql`) และ **SQLite**:
 
-1. **`Open` ➔ `Assigned`**: มอบหมายช่างเทคนิค (กระทำโดย Admin)
-2. **`Assigned` ➔ `In Progress`**: ช่างกดรับงาน (กระทำโดย Assigned Technician หรือ Admin)
-3. **`In Progress` ➔ `Resolved`**: ช่างซ่อมเสร็จและแนบรูปถ่ายผลการซ่อม (กระทำโดย Technician)
-4. **`Resolved` ➔ `Closed`**: ผู้แจ้งตรวจสอบอุปกรณ์ กดยืนยันปิดงาน และให้คะแนน 1-5 ดาว (กระทำโดย Ticket Owner)
-5. **`Resolved` ➔ `In Progress`**: หากปัญหายังไม่หาย ผู้แจ้งสามารถกดปุ่ม "ปฏิเสธการแก้ไข (Reject)" พร้อมระบุเหตุผลเพื่อส่งให้ช่างดำเนินการใหม่
+1. `users` — บัญชีผู้ใช้และบทบาท (`user`, `technician`, `admin`)
+2. `categories` — หมวดหมู่งานซ่อม
+3. `spare_parts` — คลังอะไหล่และราคาต่อหน่วย
+4. `tickets` — ใบแจ้งซ่อม, สถานะ, ความเร่งด่วน และ `sla_due_at`
+5. `ticket_repair_logs` — สาเหตุ วิธีแก้ ชั่วโมงจริง และไฟล์หลักฐานหลังซ่อม
+6. `ticket_parts_used` — คำขอและประวัติการเบิกใช้อะไหล่
+7. `status_logs` — Audit trail ทุกการเปลี่ยนสถานะ
+8. `comments` — ข้อความและไฟล์แนบในใบงาน
+9. `ratings` — คะแนนความพึงพอใจ (1–5) และข้อเสนอแนะ
 
 ---
 
-## 📧 ระบบแจ้งเตือนทางอีเมล (Email Notification Engine)
+## Screenshots (Before vs After OpsDeck Redesign)
 
-ระบบส่ง HTML Email ใน 4 จังหวะสำคัญ:
-1. **Ticket Created:** ส่งอีเมลแจ้งเตือนถึง Admin / IT Team ว่ามีงานใหม่เข้ามา
-2. **Ticket Assigned:** ส่งอีเมลแจ้งเตือนถึงช่างเทคนิคที่ได้รับมอบหมายงาน
-3. **Status Updated:** ส่งอีเมลแจ้งผู้ใช้งานเมื่อสถานะงานเปลี่ยน (เช่น เริ่มต้นเข้าซ่อม)
-4. **Ticket Resolved:** ส่งอีเมลแจ้งผู้ใช้งานพร้อมปุ่ม Link ให้เข้ามากดปิดงานและให้คะแนนความพึงพอใจ
-
-### วิธีตรวจสอบอีเมลใน Local Development:
-- ทุกครั้งที่ส่งอีเมล สำเนาไฟล์ `.html` จะถูกบันทึกในโฟลเดอร์ `storage/mail/`
+| View | Before | After |
+|---|---|---|
+| User Dashboard (Desktop) | [before/02-user-dashboard-desktop.png](docs/screenshots/before/02-user-dashboard-desktop.png) | [after/02-user-dashboard-desktop.png](docs/screenshots/after/02-user-dashboard-desktop.png) |
+| User Dashboard (Mobile 390×844) | [before/03-user-dashboard-mobile.png](docs/screenshots/before/03-user-dashboard-mobile.png) | [after/03-user-dashboard-mobile.png](docs/screenshots/after/03-user-dashboard-mobile.png) |
+| Admin Dashboard (Desktop) | [before/04-admin-dashboard-desktop.png](docs/screenshots/before/04-admin-dashboard-desktop.png) | [after/04-admin-dashboard-desktop.png](docs/screenshots/after/04-admin-dashboard-desktop.png) |
+| Technician Dashboard (Desktop) | — | [after/05-tech-dashboard-desktop.png](docs/screenshots/after/05-tech-dashboard-desktop.png) |
+| Ticket Detail Closed (Desktop) | — | [after/06-ticket-detail-desktop.png](docs/screenshots/after/06-ticket-detail-desktop.png) |
 
 ---
 
-## ⚙️ วิธีการติดตั้งและการเปิดใช้งาน (Installation & Run)
+## Quick Start (Localhost)
 
-### 1. การเปิดใช้งานด้วย PHP Built-in Server
-เปิด Terminal ในโฟลเดอร์โปรเจกต์ แล้วรันคำสั่ง:
+### 1. ตั้งค่า `.env`
+```env
+APP_ENV=local
+APP_URL=http://127.0.0.1:8088
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=helpdesk_sandbox
+DB_USERNAME=root
+DB_PASSWORD=
+MAIL_MAILER=log
+```
+*(หากต้องการใช้ SQLite ทันทีโดยไม่เปิด MySQL ให้ตั้ง `DB_CONNECTION=sqlite`)*
 
-```bash
-php -S localhost:8000 -t public
+### 2. สร้างฐานข้อมูลและ Import Seed Data
+```powershell
+C:\xampp\php\php.exe setup_db.php
 ```
 
-จากนั้นเปิด Browser ไปที่: **[http://localhost:8000](http://localhost:8000)**
+### 3. เปิด Local Dev Server
+```powershell
+C:\xampp\php\php.exe -S 127.0.0.1:8088 -t public
+```
+เปิดเบราว์เซอร์ไปที่ `http://127.0.0.1:8088`
 
-### 2. การทดสอบด้วย Automated Test Suite
-โปรเจกต์มีชุดทดสอบอัตโนมัติครบ 12 จุดทดสอบ (ตรวจสอบ Database, Repositories, State Machine, Transactions, และ Email Generation):
+### Demo Accounts (รหัสผ่านทุกบัญชี: `password`)
 
-```bash
-php test_app.php
+| Role | Email |
+|---|---|
+| Admin | `admin@helpdesk.local` |
+| Technician | `tech1@helpdesk.local` / `tech2@helpdesk.local` |
+| User | `user@helpdesk.local` / `anan@helpdesk.local` |
+
+---
+
+## Verification & Tests
+
+```powershell
+# 1. ทดสอบวงจรชีวิต Backend (State Machine + Parts + Reject + Close/Rate)
+C:\xampp\php\php.exe test_app.php
+
+# 2. ทดสอบ Security & API Regression Suite (33 assertions บน localhost)
+C:\xampp\php\php.exe tests\security_and_api_test.php
 ```
 
-### 3. การนำขึ้น Apache / XAMPP (Production)
-- นำโฟลเดอร์โปรเจกต์ไปวางใน `htdocs` หรือตั้งค่า VirtualHost ให้ DocumentRoot ชี้ไปที่โฟลเดอร์ `/public`
-- รันไฟล์ `schema.sql` ใน MySQL 8.0 ผ่าน phpMyAdmin หรือ MySQL CLI:
-  ```bash
-  mysql -u root -p it_helpdesk < schema.sql
-  ```
-- กำหนดค่าใน `.env` ให้ตรงกับฐานข้อมูล MySQL ของคุณ:
-  ```env
-  DB_CONNECTION=mysql
-  DB_HOST=127.0.0.1
-  DB_PORT=3306
-  DB_DATABASE=it_helpdesk
-  DB_USERNAME=root
-  DB_PASSWORD=
-  ```
+รายละเอียดการตรวจสอบทั้งหมดดูได้ที่ [STAGE1_AUDIT.md](STAGE1_AUDIT.md) และ [REPORT.md](REPORT.md)
