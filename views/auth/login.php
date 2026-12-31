@@ -1,63 +1,82 @@
 <!DOCTYPE html>
-<html lang="th" class="h-full">
+<html lang="th">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>เข้าสู่ระบบ - Smart IT Helpdesk</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <style>body { font-family: 'Sarabun', 'Inter', sans-serif; font-size: 16px; }</style>
+    <title><?= e($title ?? 'เข้าสู่ระบบ - OpsDeck Helpdesk') ?></title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="<?= e(asset('/assets/css/app.css')) ?>?v=2.0">
 </head>
-<body class="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 min-h-full flex items-center justify-center p-4">
-
-<div class="max-w-md w-full">
-    <!-- Header Logo -->
-    <div class="text-center mb-8">
-        <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-indigo-600 text-white shadow-xl shadow-indigo-500/30 mb-4">
-            <svg class="w-9 h-9" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
-            </svg>
-        </div>
-        <h1 class="text-3xl font-bold text-white tracking-tight">Smart IT Helpdesk</h1>
-        <p class="text-slate-300 text-base mt-1.5 font-medium">ระบบแจ้งซ่อมและแจ้งเตือนอัตโนมัติ</p>
-    </div>
-
-    <!-- Card -->
-    <div class="bg-white rounded-2xl shadow-2xl p-8 border border-slate-100">
-        <?php if (!empty($flash)): ?>
-            <div class="mb-5 p-3.5 rounded-xl text-base font-semibold <?= $flash['type'] === 'error' ? 'bg-rose-50 text-rose-800 border border-rose-300' : 'bg-emerald-50 text-emerald-800 border border-emerald-300' ?>">
-                <?= htmlspecialchars($flash['message']) ?>
-            </div>
-        <?php endif; ?>
-
-        <form action="<?= url('/login') ?>" method="POST" class="space-y-4">
-            <input type="hidden" name="_csrf" value="<?= \App\Core\Auth::csrfToken() ?>">
-
-            <div>
-                <label class="block text-sm font-bold text-slate-700 uppercase tracking-wider mb-1.5">อีเมล</label>
-                <input type="email" name="email" required placeholder="admin@helpdesk.local" 
-                       class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-indigo-500 text-base text-slate-800 placeholder-slate-400">
-            </div>
-
-            <div>
-                <div class="flex items-center justify-between mb-1.5">
-                    <label class="block text-sm font-bold text-slate-700 uppercase tracking-wider">รหัสผ่าน</label>
+<body>
+<div class="auth-shell">
+    <!-- Left Architectural Brand Panel -->
+    <section class="auth-panel-brand" aria-hidden="true">
+        <div>
+            <div style="display: flex; align-items: center; gap: 12px;">
+                <div class="brand-mark">
+                    <?= svg_icon('wrench', 'icon') ?>
                 </div>
-                <input type="password" name="password" required placeholder="••••••••" 
-                       class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-indigo-500 text-base text-slate-800 placeholder-slate-400">
+                <div>
+                    <div class="brand-title" style="font-size: 18px;">OpsDeck</div>
+                    <div class="brand-sub">IT &amp; Facility Helpdesk</div>
+                </div>
             </div>
 
-            <button type="submit" class="w-full py-3.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-base rounded-xl shadow-md shadow-indigo-300 transition flex items-center justify-center gap-2 cursor-pointer mt-2">
-                <span>เข้าสู่ระบบ</span>
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
-            </button>
-        </form>
-
-        <div class="mt-6 text-center text-sm text-slate-600 font-medium">
-            ยังไม่มีบัญชีผู้ใช้? <a href="<?= url('/register') ?>" class="text-indigo-600 font-bold hover:underline">สมัครสมาชิกใหม่</a>
+            <h1 class="auth-hero-title">ศูนย์ควบคุมงานแจ้งซ่อม<br>และติดตาม SLA แบบครบวงจร</h1>
+            <p class="auth-hero-sub">
+                บริหารคำขอซ่อม อนุมัติจ่ายงานช่าง เบิกอะไหล่จากคลัง และส่งมอบงานพร้อมหลักฐานในระบบเดียว
+            </p>
         </div>
-    </div>
+
+        <div class="sla-spec">
+            <div class="sla-spec-head">ข้อกำหนดระดับบริการ (SLA Matrix)</div>
+            <div class="sla-spec-row"><span>ด่วนที่สุด (Urgent)</span><span class="mono">4 ชั่วโมง</span></div>
+            <div class="sla-spec-row"><span>สูง (High)</span><span class="mono">8 ชั่วโมง</span></div>
+            <div class="sla-spec-row"><span>ปกติ (Normal)</span><span class="mono">24 ชั่วโมง</span></div>
+            <div class="sla-spec-row"><span>ต่ำ (Low)</span><span class="mono">48 ชั่วโมง</span></div>
+        </div>
+    </section>
+
+    <!-- Right Form Panel -->
+    <main class="auth-panel-form">
+        <div class="auth-card">
+            <h2 class="auth-card-title">เข้าสู่ระบบ</h2>
+            <p class="auth-card-sub">กรอกอีเมลและรหัสผ่านเพื่อเข้าใช้งานระบบแจ้งซ่อม</p>
+
+            <?php if (!empty($flash)): ?>
+                <div class="alert <?= ($flash['type'] ?? '') === 'error' ? 'alert--error' : (($flash['type'] ?? '') === 'info' ? 'alert--info' : 'alert--success') ?>" role="alert">
+                    <span><?= e($flash['message'] ?? '') ?></span>
+                </div>
+            <?php endif; ?>
+
+            <form action="<?= e(url('/login')) ?>" method="POST" class="form-stack">
+                <?= csrf_field() ?>
+
+                <div class="form-group">
+                    <label for="login-email" class="form-label">อีเมล</label>
+                    <input id="login-email" type="email" name="email" required autocomplete="email" placeholder="user@helpdesk.local" class="form-control">
+                </div>
+
+                <div class="form-group">
+                    <label for="login-password" class="form-label">รหัสผ่าน</label>
+                    <div class="password-wrap">
+                        <input id="login-password" type="password" name="password" required autocomplete="current-password" placeholder="กรอกรหัสผ่าน" class="form-control">
+                        <button type="button" class="password-toggle" data-toggle-password="login-password">แสดง</button>
+                    </div>
+                </div>
+
+                <button type="submit" class="btn btn-primary btn-block" style="margin-top: 8px;">เข้าสู่ระบบ</button>
+            </form>
+
+            <p class="auth-foot-link">
+                ยังไม่มีบัญชีผู้ใช้? <a href="<?= e(url('/register')) ?>" style="font-weight: 600;">สมัครสมาชิกใหม่</a>
+            </p>
+        </div>
+    </main>
 </div>
 
+<script src="<?= e(asset('/assets/js/app.js')) ?>?v=2.0"></script>
 </body>
 </html>

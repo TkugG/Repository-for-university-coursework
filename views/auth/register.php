@@ -1,71 +1,90 @@
 <!DOCTYPE html>
-<html lang="th" class="h-full">
+<html lang="th">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>สมัครสมาชิก - Smart IT Helpdesk</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <style>body { font-family: 'Sarabun', 'Inter', sans-serif; font-size: 16px; }</style>
+    <title><?= e($title ?? 'สมัครสมาชิก - OpsDeck Helpdesk') ?></title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="<?= e(asset('/assets/css/app.css')) ?>?v=2.0">
 </head>
-<body class="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 min-h-full flex items-center justify-center p-4">
+<body>
+<div class="auth-shell">
+    <section class="auth-panel-brand" aria-hidden="true">
+        <div>
+            <div style="display: flex; align-items: center; gap: 12px;">
+                <div class="brand-mark">
+                    <?= svg_icon('wrench', 'icon') ?>
+                </div>
+                <div>
+                    <div class="brand-title" style="font-size: 18px;">OpsDeck</div>
+                    <div class="brand-sub">IT &amp; Facility Helpdesk</div>
+                </div>
+            </div>
 
-<div class="max-w-md w-full">
-    <div class="text-center mb-8">
-        <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-indigo-600 text-white shadow-xl shadow-indigo-500/30 mb-4">
-            <svg class="w-9 h-9" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/>
-            </svg>
+            <h1 class="auth-hero-title">เปิดบัญชีผู้แจ้งซ่อม<br>และติดตามสถานะได้ทันที</h1>
+            <p class="auth-hero-sub">
+                สร้างใบแจ้งซ่อม แนบภาพหน้างาน สื่อสารกับช่างเทคนิค และประเมินความพึงพอใจเมื่อปิดงาน
+            </p>
         </div>
-        <h1 class="text-3xl font-bold text-white tracking-tight">สมัครสมาชิกผู้ใช้งาน</h1>
-        <p class="text-slate-300 text-base mt-1.5 font-medium">Smart IT Helpdesk &amp; Notification Engine</p>
-    </div>
 
-    <div class="bg-white rounded-2xl shadow-2xl p-8 border border-slate-100">
-        <?php if (!empty($flash)): ?>
-            <div class="mb-5 p-3.5 rounded-xl text-base font-semibold <?= $flash['type'] === 'error' ? 'bg-rose-50 text-rose-800 border border-rose-300' : 'bg-emerald-50 text-emerald-800 border border-emerald-300' ?>">
-                <?= htmlspecialchars($flash['message']) ?>
-            </div>
-        <?php endif; ?>
-
-        <form action="<?= url('/register') ?>" method="POST" class="space-y-4">
-            <input type="hidden" name="_csrf" value="<?= \App\Core\Auth::csrfToken() ?>">
-
-            <div>
-                <label class="block text-sm font-bold text-slate-700 uppercase tracking-wider mb-1.5">ชื่อ-นามสกุล</label>
-                <input type="text" name="name" required placeholder="สมศรี มีสุข" 
-                       class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-indigo-500 text-base text-slate-800 placeholder-slate-400">
-            </div>
-
-            <div>
-                <label class="block text-sm font-bold text-slate-700 uppercase tracking-wider mb-1.5">อีเมลสำหรับเข้าสู่ระบบ</label>
-                <input type="email" name="email" required placeholder="somsri@company.com" 
-                       class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-indigo-500 text-base text-slate-800 placeholder-slate-400">
-            </div>
-
-            <div>
-                <label class="block text-sm font-bold text-slate-700 uppercase tracking-wider mb-1.5">รหัสผ่าน</label>
-                <input type="password" name="password" required placeholder="••••••••" 
-                       class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-indigo-500 text-base text-slate-800 placeholder-slate-400">
-            </div>
-
-            <div>
-                <label class="block text-sm font-bold text-slate-700 uppercase tracking-wider mb-1.5">ยืนยันรหัสผ่าน</label>
-                <input type="password" name="password_confirmation" required placeholder="••••••••" 
-                       class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-indigo-500 text-base text-slate-800 placeholder-slate-400">
-            </div>
-
-            <button type="submit" class="w-full py-3.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-base rounded-xl shadow-md shadow-indigo-300 transition flex items-center justify-center gap-2 cursor-pointer mt-2">
-                <span>ลงทะเบียน</span>
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
-            </button>
-        </form>
-
-        <div class="mt-6 text-center text-sm text-slate-600 font-medium">
-            มีบัญชีผู้ใช้อยู่แล้ว? <a href="<?= url('/login') ?>" class="text-indigo-600 font-bold hover:underline">เข้าสู่ระบบ</a>
+        <div class="sla-spec">
+            <div class="sla-spec-head">ขั้นตอนการทำงานหลัก (Lifecycle)</div>
+            <div class="sla-spec-row"><span>1. เปิดคำขอ &amp; รออนุมัติ</span><span class="mono">Pending</span></div>
+            <div class="sla-spec-row"><span>2. จ่ายงานช่าง &amp; เริ่มเดินทาง</span><span class="mono">Assigned</span></div>
+            <div class="sla-spec-row"><span>3. ดำเนินการซ่อม / เบิกอะไหล่</span><span class="mono">In Progress</span></div>
+            <div class="sla-spec-row"><span>4. ตรวจรับงาน &amp; ให้คะแนน</span><span class="mono">Closed</span></div>
         </div>
-    </div>
+    </section>
+
+    <main class="auth-panel-form">
+        <div class="auth-card">
+            <h2 class="auth-card-title">สมัครสมาชิก</h2>
+            <p class="auth-card-sub">รหัสผ่านต้องมีความยาวอย่างน้อย 8 ตัวอักษร</p>
+
+            <?php if (!empty($flash)): ?>
+                <div class="alert <?= ($flash['type'] ?? '') === 'error' ? 'alert--error' : 'alert--success' ?>" role="alert">
+                    <span><?= e($flash['message'] ?? '') ?></span>
+                </div>
+            <?php endif; ?>
+
+            <form action="<?= e(url('/register')) ?>" method="POST" class="form-stack">
+                <?= csrf_field() ?>
+
+                <div class="form-group">
+                    <label for="reg-name" class="form-label">ชื่อ-นามสกุล</label>
+                    <input id="reg-name" type="text" name="name" required minlength="2" maxlength="150" placeholder="สมศรี มีสุข" class="form-control">
+                </div>
+
+                <div class="form-group">
+                    <label for="reg-email" class="form-label">อีเมล</label>
+                    <input id="reg-email" type="email" name="email" required autocomplete="email" placeholder="somsri@company.com" class="form-control">
+                </div>
+
+                <div class="form-group">
+                    <label for="reg-password" class="form-label">รหัสผ่าน</label>
+                    <div class="password-wrap">
+                        <input id="reg-password" type="password" name="password" required minlength="8" autocomplete="new-password" placeholder="อย่างน้อย 8 ตัวอักษร" class="form-control">
+                        <button type="button" class="password-toggle" data-toggle-password="reg-password">แสดง</button>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="reg-password-confirm" class="form-label">ยืนยันรหัสผ่าน</label>
+                    <input id="reg-password-confirm" type="password" name="password_confirmation" required minlength="8" autocomplete="new-password" placeholder="กรอกรหัสผ่านอีกครั้ง" class="form-control">
+                </div>
+
+                <button type="submit" class="btn btn-primary btn-block" style="margin-top: 8px;">สร้างบัญชีผู้ใช้</button>
+            </form>
+
+            <p class="auth-foot-link">
+                มีบัญชีอยู่แล้ว? <a href="<?= e(url('/login')) ?>" style="font-weight: 600;">เข้าสู่ระบบ</a>
+            </p>
+        </div>
+    </main>
 </div>
 
+<script src="<?= e(asset('/assets/js/app.js')) ?>?v=2.0"></script>
 </body>
 </html>

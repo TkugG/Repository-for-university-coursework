@@ -47,15 +47,15 @@ enum TicketStatus: string
     public function badgeClass(): string
     {
         return match ($this) {
-            self::PENDING_APPROVAL => 'bg-amber-100/90 text-amber-950 border border-amber-300 font-bold shadow-2xs',
-            self::APPROVED => 'bg-sky-100/90 text-sky-950 border border-sky-300 font-bold shadow-2xs',
-            self::ASSIGNED => 'bg-purple-100/90 text-purple-950 border border-purple-300 font-bold shadow-2xs',
-            self::EN_ROUTE => 'bg-violet-100/90 text-violet-950 border border-violet-300 font-bold animate-pulse shadow-2xs',
-            self::IN_PROGRESS => 'bg-blue-100/90 text-blue-950 border border-blue-300 font-bold shadow-2xs',
-            self::WAITING_PARTS => 'bg-orange-100/90 text-orange-950 border border-orange-300 font-bold shadow-2xs',
-            self::RESOLVED => 'bg-teal-100/90 text-teal-950 border border-teal-300 font-bold shadow-2xs',
-            self::CLOSED => 'bg-emerald-100/90 text-emerald-950 border border-emerald-300 font-bold shadow-2xs',
-            self::CANCELLED => 'bg-rose-100/90 text-rose-950 border border-rose-300 font-bold shadow-2xs',
+            self::PENDING_APPROVAL => 'status-badge status-badge--pending',
+            self::APPROVED => 'status-badge status-badge--approved',
+            self::ASSIGNED => 'status-badge status-badge--assigned',
+            self::EN_ROUTE => 'status-badge status-badge--en-route',
+            self::IN_PROGRESS => 'status-badge status-badge--in-progress',
+            self::WAITING_PARTS => 'status-badge status-badge--waiting',
+            self::RESOLVED => 'status-badge status-badge--resolved',
+            self::CLOSED => 'status-badge status-badge--closed',
+            self::CANCELLED => 'status-badge status-badge--cancelled',
         };
     }
 
@@ -77,15 +77,15 @@ enum TicketStatus: string
     public function dotColor(): string
     {
         return match ($this) {
-            self::PENDING_APPROVAL => 'bg-amber-500',
-            self::APPROVED => 'bg-cyan-500',
-            self::ASSIGNED => 'bg-blue-500',
-            self::EN_ROUTE => 'bg-purple-500',
-            self::IN_PROGRESS => 'bg-indigo-500',
-            self::WAITING_PARTS => 'bg-orange-500',
-            self::RESOLVED => 'bg-emerald-500',
-            self::CLOSED => 'bg-slate-400',
-            self::CANCELLED => 'bg-rose-500',
+            self::PENDING_APPROVAL => 'dot--pending',
+            self::APPROVED => 'dot--approved',
+            self::ASSIGNED => 'dot--assigned',
+            self::EN_ROUTE => 'dot--en-route',
+            self::IN_PROGRESS => 'dot--in-progress',
+            self::WAITING_PARTS => 'dot--waiting',
+            self::RESOLVED => 'dot--resolved',
+            self::CLOSED => 'dot--closed',
+            self::CANCELLED => 'dot--cancelled',
         };
     }
 

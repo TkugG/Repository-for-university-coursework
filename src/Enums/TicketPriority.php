@@ -22,10 +22,10 @@ enum TicketPriority: string
     public function badgeClass(): string
     {
         return match ($this) {
-            self::LOW => 'bg-slate-100 text-slate-800 border border-slate-300 font-medium shadow-2xs',
-            self::NORMAL => 'bg-blue-50 text-blue-900 border border-blue-200 font-bold shadow-2xs',
-            self::HIGH => 'bg-orange-100 text-orange-950 border border-orange-300 font-bold shadow-2xs',
-            self::URGENT => 'bg-rose-100 text-rose-950 border border-rose-300 font-black shadow-2xs',
+            self::LOW => 'priority-pill priority-pill--low',
+            self::NORMAL => 'priority-pill priority-pill--normal',
+            self::HIGH => 'priority-pill priority-pill--high',
+            self::URGENT => 'priority-pill priority-pill--urgent',
         };
     }
 

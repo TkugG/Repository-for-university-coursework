@@ -20,9 +20,9 @@ enum UserRole: string
     public function badgeClass(): string
     {
         return match ($this) {
-            self::USER => 'bg-sky-100 text-sky-800 border border-sky-200',
-            self::TECHNICIAN => 'bg-amber-100 text-amber-800 border border-amber-200',
-            self::ADMIN => 'bg-purple-100 text-purple-800 border border-purple-200',
+            self::USER => 'role-pill role-pill--user',
+            self::TECHNICIAN => 'role-pill role-pill--technician',
+            self::ADMIN => 'role-pill role-pill--admin',
         };
     }
 }

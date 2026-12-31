@@ -1,143 +1,76 @@
-<div class="max-w-3xl mx-auto space-y-6">
-    <!-- Back button & Title -->
-    <div class="flex items-center gap-3.5">
-        <a href="<?= url('/dashboard') ?>" class="p-3 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 transition shadow-xs" title="กลับแดชบอร์ด">
-            <?= svg_icon('arrow-left', 'w-6 h-6 text-slate-700') ?>
-        </a>
-        <div>
-            <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">เปิดใบแจ้งซ่อมบำรุง / IT Helpdesk</h1>
-            <p class="text-base text-slate-600 mt-1">กรอกข้อมูลปัญหา สถานที่ และแนบไฟล์เพื่อให้เจ้าหน้าที่และช่างเทคนิคเข้าดำเนินการได้อย่างรวดเร็ว</p>
+<div class="stack" style="max-width: 760px;">
+    <div class="page-header">
+        <div class="page-header-left">
+            <a href="<?= e(url('/dashboard')) ?>" class="btn btn-secondary btn-icon" title="กลับหน้ารายการ" aria-label="กลับหน้ารายการ">
+                <?= svg_icon('arrow-left', 'icon icon-sm') ?>
+            </a>
+            <div>
+                <h1 class="page-title">เปิดใบแจ้งซ่อมใหม่</h1>
+                <p class="page-subtitle">ระบุหมวดหมู่ สถานที่ และอาการที่พบเพื่อให้ช่างเข้าดำเนินการได้ตรงจุด</p>
+            </div>
         </div>
     </div>
 
-    <!-- Form Card -->
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8">
-        <form action="<?= url('/tickets') ?>" method="POST" enctype="multipart/form-data" class="space-y-6">
-            <input type="hidden" name="_csrf" value="<?= \App\Core\Auth::csrfToken() ?>">
+    <div class="card">
+        <div class="card-body">
+            <form action="<?= e(url('/tickets')) ?>" method="POST" enctype="multipart/form-data" class="form-stack">
+                <?= csrf_field() ?>
 
-            <!-- Category & Priority -->
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                <div>
-                    <label class="block text-base font-bold text-slate-800 mb-2">
-                        หมวดหมู่งานซ่อม <span class="text-rose-500">*</span>
-                    </label>
-                    <select name="category_id" required class="w-full px-4 py-3 rounded-xl border border-slate-200 bg-white text-base focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                        <option value="">-- เลือกหมวดหมู่ปัญหา --</option>
-                        <?php foreach ($categories as $cat): ?>
-                            <option value="<?= $cat['id'] ?>"><?= htmlspecialchars($cat['name']) ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-
-                <div>
-                    <label class="block text-base font-bold text-slate-800 mb-2">
-                        ระดับความเร่งด่วน <span class="text-rose-500">*</span>
-                    </label>
-                    <select name="priority" required class="w-full px-4 py-3 rounded-xl border border-slate-200 bg-white text-base focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                        <option value="low">ต่ำ - SLA 48 ชม.</option>
-                        <option value="normal" selected>ปกติ - SLA 24 ชม.</option>
-                        <option value="high">สูง - SLA 8 ชม.</option>
-                        <option value="urgent">ด่วนที่สุด - SLA 4 ชม.</option>
-                    </select>
-                </div>
-            </div>
-
-            <!-- Location (สถานที่/อาคาร/ชั้น) -->
-            <div>
-                <label class="block text-base font-bold text-slate-800 mb-2">
-                    สถานที่เกิดเหตุ / อาคาร / ชั้น / หมายเลขห้อง <span class="text-rose-500">*</span>
-                </label>
-                <input type="text" name="location" required placeholder="เช่น อาคาร A ชั้น 3 แผนกบัญชี โต๊ะ 12 หรือ ห้องประชุม 201" 
-                       class="w-full px-4 py-3 rounded-xl border border-slate-200 text-base focus:outline-none focus:ring-2 focus:ring-indigo-500">
-            </div>
-
-            <!-- Title -->
-            <div>
-                <label class="block text-base font-bold text-slate-800 mb-2">
-                    หัวข้อปัญหา <span class="text-rose-500">*</span>
-                </label>
-                <input type="text" name="title" required placeholder="เช่น แอร์มีน้ำหยด, ท่อประปาอ่างล้างมือรั่ว, จอคอมพิวเตอร์เปิดไม่ติด" 
-                       class="w-full px-4 py-3 rounded-xl border border-slate-200 text-base focus:outline-none focus:ring-2 focus:ring-indigo-500">
-            </div>
-
-            <!-- Description -->
-            <div>
-                <label class="block text-base font-bold text-slate-800 mb-2">
-                    รายละเอียดและอาการ <span class="text-rose-500">*</span>
-                </label>
-                <textarea name="description" rows="4" required 
-                          placeholder="อธิบายอาการที่เกิดขึ้น เวลาที่เริ่มพบปัญหา ผลกระทบต่อการทำงาน..."
-                          class="w-full px-4 py-3 rounded-xl border border-slate-200 text-base focus:outline-none focus:ring-2 focus:ring-indigo-500 leading-relaxed"></textarea>
-            </div>
-
-            <!-- Drag & Drop File Upload -->
-            <div>
-                <label class="block text-base font-bold text-slate-800 mb-2">
-                    แนบรูปถ่ายหน้างานหรือเอกสารประกอบ (ไม่บังคับ)
-                </label>
-                <div id="dropzone" class="border-2 border-dashed border-slate-300 hover:border-indigo-500 rounded-2xl p-6 text-center cursor-pointer transition bg-slate-50/50">
-                    <input type="file" name="attachment" id="file-input" class="hidden" accept="image/*,.pdf,.txt,.zip">
-                    <div class="space-y-2">
-                        <div class="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto mb-2">
-                            <?= svg_icon('camera', 'w-8 h-8 text-indigo-600') ?>
-                        </div>
-                        <p class="text-base text-slate-700 font-semibold">
-                            <span class="text-indigo-600 font-bold hover:underline">คลิกเพื่อเลือกรูปภาพ</span> หรือลากไฟล์มาวาง
-                        </p>
-                        <p class="text-sm text-slate-500">รองรับรูปถ่าย PNG, JPG, WEBP หรือ PDF สูงสุด 5MB</p>
+                <div class="form-grid-2">
+                    <div class="form-group">
+                        <label for="ticket-category" class="form-label">หมวดหมู่งานซ่อม <span class="required-mark">*</span></label>
+                        <select id="ticket-category" name="category_id" required class="form-control">
+                            <option value="">-- เลือกหมวดหมู่ปัญหา --</option>
+                            <?php foreach ($categories as $cat): ?>
+                                <option value="<?= (int) $cat['id'] ?>"><?= e($cat['name']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
                     </div>
-                    <div id="file-preview" class="hidden mt-3 text-sm text-indigo-800 font-bold bg-indigo-50 py-2 px-4 rounded-xl inline-block border border-indigo-200"></div>
-                </div>
-            </div>
 
-            <!-- Actions -->
-            <div class="flex items-center justify-end gap-3.5 pt-5 border-t border-slate-100">
-                <a href="<?= url('/dashboard') ?>" class="px-6 py-3 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 text-base font-bold transition">
-                    ยกเลิก
-                </a>
-                <button type="submit" class="inline-flex items-center gap-2 px-7 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-base font-extrabold shadow-md shadow-indigo-200 transition transform active:scale-95">
-                    <span>ส่งใบแจ้งซ่อม</span>
-                    <?= svg_icon('arrow-right', 'w-5 h-5') ?>
-                </button>
-            </div>
-        </form>
+                    <div class="form-group">
+                        <label for="ticket-priority" class="form-label">ระดับความเร่งด่วน <span class="required-mark">*</span></label>
+                        <select id="ticket-priority" name="priority" required class="form-control">
+                            <option value="low">ต่ำ — SLA 48 ชม.</option>
+                            <option value="normal" selected>ปกติ — SLA 24 ชม.</option>
+                            <option value="high">สูง — SLA 8 ชม.</option>
+                            <option value="urgent">ด่วนที่สุด — SLA 4 ชม.</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="ticket-location" class="form-label">สถานที่ / อาคาร / ชั้น / ห้อง <span class="required-mark">*</span></label>
+                    <input id="ticket-location" type="text" name="location" required minlength="2" maxlength="255" placeholder="เช่น อาคาร A ชั้น 3 ห้องประชุม 302" class="form-control">
+                </div>
+
+                <div class="form-group">
+                    <label for="ticket-title" class="form-label">หัวข้อปัญหา <span class="required-mark">*</span></label>
+                    <input id="ticket-title" type="text" name="title" required minlength="3" maxlength="255" placeholder="เช่น แอร์มีน้ำหยด, เครื่องคอมพิวเตอร์เปิดไม่ติด" class="form-control">
+                </div>
+
+                <div class="form-group">
+                    <label for="ticket-description" class="form-label">รายละเอียดและอาการ <span class="required-mark">*</span></label>
+                    <textarea id="ticket-description" name="description" rows="4" required minlength="5" maxlength="5000" placeholder="อธิบายอาการ เวลาที่เริ่มพบปัญหา และผลกระทบต่อการทำงาน..." class="form-control"></textarea>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">แนบรูปถ่ายหน้างานหรือไฟล์ PDF (ไม่บังคับ)</label>
+                    <div id="dropzone" class="dropzone">
+                        <input type="file" name="attachment" id="file-input" class="hidden" accept=".jpg,.jpeg,.png,.gif,.webp,.pdf">
+                        <div style="color: var(--accent-hover); margin-bottom: 8px;">
+                            <?= svg_icon('camera', 'icon-lg') ?>
+                        </div>
+                        <div style="font-weight: 600; color: var(--ink);">คลิกเพื่อเลือกไฟล์ หรือลากไฟล์มาวางที่นี่</div>
+                        <div class="form-hint" style="margin-top: 4px;">รองรับ JPG, PNG, GIF, WEBP และ PDF ขนาดไม่เกิน 5 MB</div>
+                        <div id="file-preview" class="dropzone-preview hidden"></div>
+                    </div>
+                </div>
+
+                <div class="form-actions">
+                    <a href="<?= e(url('/dashboard')) ?>" class="btn btn-secondary">ยกเลิก</a>
+                    <button type="submit" class="btn btn-primary">ส่งใบแจ้งซ่อม</button>
+                </div>
+            </form>
+        </div>
     </div>
 </div>
-
-<script>
-    const dropzone = document.getElementById('dropzone');
-    const fileInput = document.getElementById('file-input');
-    const filePreview = document.getElementById('file-preview');
-
-    dropzone.addEventListener('click', () => fileInput.click());
-
-    dropzone.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        dropzone.classList.add('border-indigo-500', 'bg-indigo-50/40');
-    });
-
-    dropzone.addEventListener('dragleave', () => {
-        dropzone.classList.remove('border-indigo-500', 'bg-indigo-50/40');
-    });
-
-    dropzone.addEventListener('drop', (e) => {
-        e.preventDefault();
-        dropzone.classList.remove('border-indigo-500', 'bg-indigo-50/40');
-        if (e.dataTransfer.files.length > 0) {
-            fileInput.files = e.dataTransfer.files;
-            showPreview(e.dataTransfer.files[0]);
-        }
-    });
-
-    fileInput.addEventListener('change', () => {
-        if (fileInput.files.length > 0) {
-            showPreview(fileInput.files[0]);
-        }
-    });
-
-    function showPreview(file) {
-        filePreview.textContent = `ไฟล์ที่เลือก: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
-        filePreview.classList.remove('hidden');
-    }
-</script>
-
