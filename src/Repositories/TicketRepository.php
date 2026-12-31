@@ -216,16 +216,24 @@ class TicketRepository implements RepositoryInterface
 
     public function update(int $id, array $data): bool
     {
+        $allowedColumns = ['category_id', 'title', 'location', 'description', 'priority'];
         $fields = [];
         $params = ['id' => $id];
 
         foreach ($data as $key => $val) {
+            if (!in_array($key, $allowedColumns, true)) {
+                continue;
+            }
             $fields[] = "{$key} = :{$key}";
             $params[$key] = $val;
         }
-        $fields[] = "updated_at = CURRENT_TIMESTAMP";
 
-        $sql = "UPDATE tickets SET " . implode(', ', $fields) . " WHERE id = :id";
+        if (empty($fields)) {
+            return false;
+        }
+
+        $fields[] = 'updated_at = CURRENT_TIMESTAMP';
+        $sql = 'UPDATE tickets SET ' . implode(', ', $fields) . ' WHERE id = :id';
         $this->db->query($sql, $params);
         return true;
     }
@@ -308,17 +316,20 @@ class TicketRepository implements RepositoryInterface
             $counts['total'] += $c;
         }
 
-        // Count Overdue
+        // Count Overdue using bound parameters
         $overdueSql = "SELECT COUNT(*) as count FROM tickets 
                        WHERE status NOT IN ('resolved', 'closed', 'cancelled') 
                        AND sla_due_at IS NOT NULL AND sla_due_at < NOW()";
+        $overdueParams = [];
         if ($userId !== null) {
-            $overdueSql .= " AND user_id = " . (int)$userId;
+            $overdueSql .= " AND user_id = :uid";
+            $overdueParams['uid'] = $userId;
         }
         if ($techId !== null) {
-            $overdueSql .= " AND technician_id = " . (int)$techId;
+            $overdueSql .= " AND technician_id = :tid";
+            $overdueParams['tid'] = $techId;
         }
-        $overdueRow = $this->db->query($overdueSql)->fetch();
+        $overdueRow = $this->db->query($overdueSql, $overdueParams)->fetch();
         $counts['overdue'] = (int)($overdueRow['count'] ?? 0);
 
         return $counts;
@@ -352,11 +363,19 @@ class TicketRepository implements RepositoryInterface
 
     public function getAverageResolutionTimeHours(): float
     {
-        $sql = "
-            SELECT AVG(TIMESTAMPDIFF(MINUTE, created_at, resolved_at) / 60.0) as avg_hours
-            FROM tickets
-            WHERE resolved_at IS NOT NULL
-        ";
+        if ($this->db->getDriver() === 'sqlite') {
+            $sql = "
+                SELECT AVG((julianday(resolved_at) - julianday(created_at)) * 24.0) as avg_hours
+                FROM tickets
+                WHERE resolved_at IS NOT NULL
+            ";
+        } else {
+            $sql = "
+                SELECT AVG(TIMESTAMPDIFF(MINUTE, created_at, resolved_at) / 60.0) as avg_hours
+                FROM tickets
+                WHERE resolved_at IS NOT NULL
+            ";
+        }
         $row = $this->db->query($sql)->fetch();
         return round((float)($row['avg_hours'] ?? 0), 1);
     }

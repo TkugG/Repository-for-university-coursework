@@ -64,6 +64,7 @@
 | **V12** | **MEDIUM** | Session Fixation, Cookie Flags & ขาด Rate Limit | `src/Core/Auth.php:11-39` | ไม่ regenerate session ID หลัง login, ไม่ตั้ง `HttpOnly`/`SameSite`, brute-force login ได้ | ตั้ง `HttpOnly`, `SameSite=Lax`, `use_strict_mode=1`, regenerate ID + CSRF token, เพิ่ม rate limiter 5 ครั้ง/5 นาที |
 | **V13** | **MEDIUM** | TOCTOU Stock Race & State Guard Gap | `TicketStatusService.php:252-304` | การตัดสต็อกตรวจใน PHP ก่อนแล้วค่อยลดทีหลัง และ `assignTechnician()` ยอมจ่ายงานที่ปิดแล้วได้ | เพิ่ม `decreaseStockAtomic()` และตรวจสถานะที่อนุญาตก่อนมอบหมายช่าง |
 | **V14** | **MEDIUM** | Error/Config Exposure & Hygiene | `Response.php`, `EmailNotificationService.php`, `public/index.php` | แสดง raw exception ใน UI, `extract()` ไม่มี `EXTR_SKIP`, `email.log` พังถ้าโฟลเดอร์ไม่มี, ปิด TLS verify, ไม่มี security headers, `substr()` ทำภาษาไทยเพี้ยน | เพิ่ม security headers, สร้างโฟลเดอร์ log อัตโนมัติ, ใช้ `EXTR_SKIP`, ใช้ `mb_substr()`, ซ่อน internal error |
+| **V15** | **LOW** | Documentation/Seed Credential Mismatch | `README.md`, `setup_db.php`, `schema.sql`, `Database.php` | เอกสารระบุรหัสผ่านตัวอย่างคือ `password123` แต่ bcrypt hash จริงใน DB ตรงกับ **`password`** (พบขณะทดสอบ login ใน Stage 0) | ปรับ `setup_db.php`, `SchemaManager.php`, และ `README.md` ให้ระบุตรงกัน (`password`) |
 
 ---
 

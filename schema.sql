@@ -2,10 +2,9 @@
 -- SMART IT & FACILITY HELPDESK SYSTEM
 -- Database Schema for MySQL 8.0+ / MariaDB (phpMyAdmin)
 -- Charset: utf8mb4 (Full Unicode / Thai Support)
+-- NOTE: No hardcoded CREATE DATABASE/USE so this file can be
+-- imported safely into any target database configured in .env.
 -- ==========================================================
-
-CREATE DATABASE IF NOT EXISTS `it_helpdesk` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-USE `it_helpdesk`;
 
 SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS `ratings`;

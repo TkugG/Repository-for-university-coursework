@@ -79,6 +79,19 @@ class SparePartRepository implements RepositoryInterface
         return true;
     }
 
+    /**
+     * Atomically decrement stock only when sufficient quantity exists (prevents TOCTOU race).
+     */
+    public function decreaseStockAtomic(int $id, int $quantity): bool
+    {
+        if ($quantity <= 0) {
+            return false;
+        }
+        $sql = "UPDATE spare_parts SET stock_quantity = stock_quantity - :qty WHERE id = :id AND stock_quantity >= :qty_check";
+        $stmt = $this->db->query($sql, ['id' => $id, 'qty' => $quantity, 'qty_check' => $quantity]);
+        return $stmt->rowCount() === 1;
+    }
+
     public function increaseStock(int $id, int $quantity): bool
     {
         $sql = "UPDATE spare_parts SET stock_quantity = stock_quantity + :qty WHERE id = :id";
