@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Controllers;
 
 use App\Core\Auth;
@@ -13,7 +15,7 @@ use App\Repositories\TicketPartsRepository;
 use App\Repositories\RepairLogRepository;
 use App\Services\TicketStatusService;
 use App\Services\FileUploadService;
-use Exception;
+use DomainException;
 
 class TechnicianController
 {
@@ -39,8 +41,24 @@ class TechnicianController
     }
 
     /**
-     * Technician Mobile-Friendly Workspace & Dashboard
+     * Enforce technician assignment authorization (admin bypasses for supervision).
      */
+    private function findAuthorizedJob(int $ticketId, array $user): array
+    {
+        $ticket = $this->ticketRepo->find($ticketId);
+        if (!$ticket) {
+            Response::setFlash('error', 'ไม่พบข้อมูลงานซ่อมที่ระบุ');
+            Response::redirect('/technician/dashboard');
+        }
+
+        if ($user['role'] !== 'admin' && (empty($ticket['technician_id']) || (int) $ticket['technician_id'] !== (int) $user['id'])) {
+            Response::setFlash('error', 'คุณไม่มีสิทธิ์จัดการใบงานที่ไม่ได้มอบหมายให้คุณ');
+            Response::redirect('/technician/dashboard');
+        }
+
+        return $ticket;
+    }
+
     public function dashboard(Request $request): void
     {
         $user = Auth::user();
@@ -48,7 +66,8 @@ class TechnicianController
         $counts = $this->ticketRepo->getStatusCounts(techId: $user['id']);
 
         Response::view('technician/dashboard', [
-            'title' => 'แดชบอร์ดงานช่อมบำรุง - Technician Workspace',
+            'title' => 'คิวงานซ่อมบำรุง - OpsDeck Helpdesk',
+            'pageHeading' => 'คิวงานช่างเทคนิค',
             'user' => $user,
             'jobs' => $assignedJobs,
             'counts' => $counts,
@@ -56,18 +75,11 @@ class TechnicianController
         ]);
     }
 
-    /**
-     * Job Processing View (Ticket Detail Breakdown & Operations)
-     */
     public function jobDetail(Request $request, string $id): void
     {
-        $ticketId = (int)$id;
-        $ticket = $this->ticketRepo->find($ticketId);
-
-        if (!$ticket) {
-            Response::setFlash('error', 'ไม่พบข้อมูลงานซ่อมที่ระบุ');
-            Response::redirect('/technician/dashboard');
-        }
+        $user = Auth::user();
+        $ticketId = (int) $id;
+        $ticket = $this->findAuthorizedJob($ticketId, $user);
 
         $comments = $this->commentRepo->findByTicket($ticketId);
         $logs = $this->logRepo->findByTicket($ticketId);
@@ -76,8 +88,9 @@ class TechnicianController
         $repairLog = $this->repairLogRepo->findByTicket($ticketId);
 
         Response::view('technician/job-detail', [
-            'title' => "จัดการงานซ่อม #{$ticketId} - {$ticket['title']}",
-            'user' => Auth::user(),
+            'title' => "จัดการงานซ่อม #{$ticketId} - OpsDeck Helpdesk",
+            'pageHeading' => "ปฏิบัติงานใบซ่อม #{$ticketId}",
+            'user' => $user,
             'ticket' => $ticket,
             'comments' => $comments,
             'logs' => $logs,
@@ -88,111 +101,122 @@ class TechnicianController
         ]);
     }
 
-    /**
-     * Quick Action: En Route (ช่างเริ่มเดินทาง)
-     */
     public function startEnRoute(Request $request, string $id): void
     {
-        $ticketId = (int)$id;
+        $ticketId = (int) $id;
         $user = Auth::user();
+        $this->findAuthorizedJob($ticketId, $user);
 
         try {
-            $this->statusService->transition($ticketId, 'en_route', $user, 'ช่างกดเริ่มเดินทางไปยังสถานที่หน้างาน');
+            $this->statusService->transition($ticketId, 'en_route', $user, 'ช่างเริ่มเดินทางไปยังหน้างาน');
             Response::setFlash('info', 'อัปเดตสถานะเป็น "กำลังเดินทาง" เรียบร้อยแล้ว');
-        } catch (Exception $e) {
+        } catch (DomainException $e) {
             Response::setFlash('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            error_log('startEnRoute error: ' . $e->getMessage());
+            Response::setFlash('error', 'ไม่สามารถอัปเดตสถานะได้');
         }
 
         Response::redirect("/technician/jobs/{$ticketId}");
     }
 
-    /**
-     * Quick Action: Start Repair (กำลังซ่อม)
-     */
     public function startRepair(Request $request, string $id): void
     {
-        $ticketId = (int)$id;
+        $ticketId = (int) $id;
         $user = Auth::user();
+        $this->findAuthorizedJob($ticketId, $user);
 
         try {
             $this->statusService->transition($ticketId, 'in_progress', $user, 'ช่างถึงหน้างานและเริ่มดำเนินการตรวจสอบ/ซ่อมแซม');
-            Response::setFlash('success', 'เริ่มดำเนินการซ่อมแซมเรียบร้อยแล้ว สถานะถูกปรับเป็น "กำลังดำเนินการ"');
-        } catch (Exception $e) {
+            Response::setFlash('success', 'อัปเดตสถานะเป็น "กำลังดำเนินการซ่อม" เรียบร้อยแล้ว');
+        } catch (DomainException $e) {
             Response::setFlash('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            error_log('startRepair error: ' . $e->getMessage());
+            Response::setFlash('error', 'ไม่สามารถอัปเดตสถานะได้');
         }
 
         Response::redirect("/technician/jobs/{$ticketId}");
     }
 
-    /**
-     * Quick Action: Waiting for Parts (รออะไหล่)
-     */
     public function waitingParts(Request $request, string $id): void
     {
-        $ticketId = (int)$id;
+        $ticketId = (int) $id;
         $user = Auth::user();
-        $note = trim($request->input('note', ''));
+        $this->findAuthorizedJob($ticketId, $user);
+        $note = trim((string) $request->input('note', ''));
 
         try {
-            $this->statusService->transition($ticketId, 'waiting_parts', $user, $note ?: 'อยู่ระหว่างรอการจัดหาหรือเบิกอะไหล่เพิ่มเติม');
+            $this->statusService->transition($ticketId, 'waiting_parts', $user, $note !== '' ? $note : 'อยู่ระหว่างรอการจัดหาหรือเบิกอะไหล่เพิ่มเติม');
             Response::setFlash('warning', 'ปรับสถานะเป็น "รออะไหล่" เรียบร้อยแล้ว');
-        } catch (Exception $e) {
+        } catch (DomainException $e) {
             Response::setFlash('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            error_log('waitingParts error: ' . $e->getMessage());
+            Response::setFlash('error', 'ไม่สามารถอัปเดตสถานะได้');
         }
 
         Response::redirect("/technician/jobs/{$ticketId}");
     }
 
-    /**
-     * Spare Parts Requisition (ช่างขอเบิกอะไหล่)
-     */
     public function requestPart(Request $request, string $id): void
     {
-        $ticketId = (int)$id;
-        $partId = (int)$request->input('part_id', 0);
-        $quantity = (int)$request->input('quantity', 1);
+        $ticketId = (int) $id;
         $user = Auth::user();
+        $ticket = $this->findAuthorizedJob($ticketId, $user);
 
-        if ($partId <= 0 || $quantity <= 0) {
-            Response::setFlash('error', 'กรุณาเลือกรายการอะไหล่และระบุจำนวนที่ถูกต้อง');
+        if (!in_array($ticket['status'], ['in_progress', 'waiting_parts'], true)) {
+            Response::setFlash('error', 'สามารถขอเบิกอะไหล่ได้เฉพาะขณะที่กำลังซ่อมหรือรออะไหล่เท่านั้น');
+            Response::redirect("/technician/jobs/{$ticketId}");
+        }
+
+        $partId = (int) $request->input('part_id', 0);
+        $quantity = (int) $request->input('quantity', 0);
+
+        if ($partId <= 0 || $quantity <= 0 || $quantity > 1000) {
+            Response::setFlash('error', 'กรุณาเลือกรายการอะไหล่และระบุจำนวนระหว่าง 1–1,000 ชิ้น');
             Response::redirect("/technician/jobs/{$ticketId}");
         }
 
         try {
             $part = $this->sparePartRepo->find($partId);
             if (!$part) {
-                throw new Exception("ไม่พบข้อมูลอะไหล่ที่เลือก");
+                throw new DomainException('ไม่พบข้อมูลอะไหล่ที่เลือก');
             }
 
             $this->ticketPartsRepo->requestPart($ticketId, $partId, $quantity);
-            
-            // Auto transition to waiting_parts if in progress
-            $ticket = $this->ticketRepo->find($ticketId);
+
             if ($ticket['status'] === 'in_progress') {
                 $this->statusService->transition($ticketId, 'waiting_parts', $user, "ส่งคำขอเบิกอะไหล่: {$part['name']} ({$quantity} ชิ้น)");
             }
 
-            Response::setFlash('success', "ส่งคำขอเบิก {$part['name']} จำนวน {$quantity} ชิ้นให้หัวหน้างานเรียบร้อยแล้ว");
-        } catch (Exception $e) {
-            Response::setFlash('error', 'เกิดข้อผิดพลาด: ' . $e->getMessage());
+            Response::setFlash('success', "ส่งคำขอเบิก {$part['name']} จำนวน {$quantity} ชิ้นแล้ว");
+        } catch (DomainException $e) {
+            Response::setFlash('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            error_log('requestPart error: ' . $e->getMessage());
+            Response::setFlash('error', 'ไม่สามารถส่งคำขอเบิกอะไหล่ได้');
         }
 
         Response::redirect("/technician/jobs/{$ticketId}");
     }
 
-    /**
-     * Log & Close Job (บันทึกการซ่อมจริง + แนบรูปถ่ายหลังซ่อม + ส่งมอบงาน)
-     */
     public function closeJob(Request $request, string $id): void
     {
-        $ticketId = (int)$id;
+        $ticketId = (int) $id;
         $user = Auth::user();
-        $rootCause = trim($request->input('root_cause', ''));
-        $solutionNote = trim($request->input('solution_note', ''));
-        $actualHours = (float)$request->input('actual_hours', 1.0);
+        $this->findAuthorizedJob($ticketId, $user);
 
-        if (empty($rootCause) || empty($solutionNote)) {
+        $rootCause = trim((string) $request->input('root_cause', ''));
+        $solutionNote = trim((string) $request->input('solution_note', ''));
+        $actualHours = (float) $request->input('actual_hours', 0);
+
+        if ($rootCause === '' || $solutionNote === '') {
             Response::setFlash('error', 'กรุณาระบุสาเหตุที่แท้จริงและวิธีการแก้ไขปัญหาให้ครบถ้วน');
+            Response::redirect("/technician/jobs/{$ticketId}");
+        }
+        if ($actualHours <= 0 || $actualHours > 500) {
+            Response::setFlash('error', 'เวลาปฏิบัติงานจริงต้องอยู่ระหว่าง 0.1 ถึง 500 ชั่วโมง');
             Response::redirect("/technician/jobs/{$ticketId}");
         }
 
@@ -209,25 +233,27 @@ class TechnicianController
                 'proof_image_path' => $proofImagePath,
             ], $user);
 
-            Response::setFlash('success', 'บันทึกการซ่อมแซมและส่งมอบงานให้ผู้แจ้งตรวจสอบเรียบร้อยแล้ว!');
-        } catch (Exception $e) {
-            Response::setFlash('error', 'ไม่สามารถส่งมอบงานได้: ' . $e->getMessage());
+            Response::setFlash('success', 'บันทึกผลการซ่อมและส่งมอบงานให้ผู้แจ้งตรวจสอบแล้ว');
+        } catch (DomainException $e) {
+            Response::setFlash('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            error_log('closeJob error: ' . $e->getMessage());
+            Response::setFlash('error', 'ไม่สามารถส่งมอบงานได้ กรุณาลองใหม่อีกครั้ง');
         }
 
         Response::redirect("/technician/jobs/{$ticketId}");
     }
 
-    /**
-     * Add Technician Comment
-     */
     public function addComment(Request $request, string $id): void
     {
-        $ticketId = (int)$id;
-        $body = trim($request->input('body', ''));
+        $ticketId = (int) $id;
         $user = Auth::user();
+        $this->findAuthorizedJob($ticketId, $user);
 
-        if (empty($body) && !$request->file('image')) {
-            Response::setFlash('error', 'กรุณากรอกข้อความ');
+        $body = trim((string) $request->input('body', ''));
+
+        if ($body === '' && !$request->file('image')) {
+            Response::setFlash('error', 'กรุณากรอกข้อความหรือแนบรูปภาพ');
             Response::redirect("/technician/jobs/{$ticketId}");
         }
 
@@ -240,13 +266,16 @@ class TechnicianController
             $this->commentRepo->create([
                 'ticket_id' => $ticketId,
                 'user_id' => $user['id'],
-                'body' => $body ?: 'แนบรูปภาพประกอบ',
+                'body' => $body !== '' ? $body : 'แนบรูปภาพประกอบ',
                 'image_path' => $imagePath,
             ]);
 
-            Response::setFlash('success', 'ส่งข้อความตอบกลับแล้ว');
-        } catch (Exception $e) {
+            Response::setFlash('success', 'ส่งข้อความตอบกลับเรียบร้อยแล้ว');
+        } catch (DomainException $e) {
             Response::setFlash('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            error_log('Tech addComment error: ' . $e->getMessage());
+            Response::setFlash('error', 'ไม่สามารถส่งข้อความได้');
         }
 
         Response::redirect("/technician/jobs/{$ticketId}");

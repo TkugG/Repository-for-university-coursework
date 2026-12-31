@@ -1,20 +1,21 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Controllers;
 
 use App\Core\Auth;
-use App\Core\Config;
 use App\Core\Request;
 use App\Core\Response;
+use App\Enums\UserRole;
 use App\Repositories\TicketRepository;
 use App\Repositories\UserRepository;
 use App\Repositories\CategoryRepository;
 use App\Repositories\RatingRepository;
 use App\Repositories\SparePartRepository;
 use App\Repositories\TicketPartsRepository;
-use App\Services\EmailNotificationService;
 use App\Services\TicketStatusService;
-use Exception;
+use DomainException;
 
 class AdminController
 {
@@ -37,9 +38,6 @@ class AdminController
         $this->statusService = new TicketStatusService();
     }
 
-    /**
-     * Admin Analytical Dashboard with SLA Monitoring
-     */
     public function dashboard(Request $request): void
     {
         $counts = $this->ticketRepo->getStatusCounts();
@@ -52,7 +50,9 @@ class AdminController
         $pendingPartsCount = count($this->ticketPartsRepo->getPendingRequests());
 
         Response::view('admin/dashboard', [
-            'title' => 'แดชบอร์ดฝ่ายซ่อมบำรุง & บริหารจัดการ - Dispatcher Console',
+            'title' => 'ภาพรวมระบบและ SLA - OpsDeck Helpdesk',
+            'pageHeading' => 'ภาพรวมระบบและ SLA',
+            'useCharts' => true,
             'user' => Auth::user(),
             'counts' => $counts,
             'mttrHours' => $mttrHours,
@@ -66,9 +66,6 @@ class AdminController
         ]);
     }
 
-    /**
-     * Master Ticket Table with SLA and Granular Filters
-     */
     public function tickets(Request $request): void
     {
         $filters = [
@@ -87,7 +84,8 @@ class AdminController
         $unassignedCount = count($this->ticketRepo->search(['technician_id' => 'unassigned']));
 
         Response::view('admin/tickets', [
-            'title' => 'ควบคุมใบงานซ่อมบำรุงทั้งหมด - Work Order Console',
+            'title' => 'จัดการใบงานทั้งหมด - OpsDeck Helpdesk',
+            'pageHeading' => 'จ่ายงานและติดตามใบซ่อม',
             'user' => Auth::user(),
             'tickets' => $tickets,
             'technicians' => $technicians,
@@ -99,57 +97,54 @@ class AdminController
         ]);
     }
 
-    /**
-     * Screen & Approve Ticket
-     */
     public function approveTicket(Request $request, string $id): void
     {
-        $ticketId = (int)$id;
+        $ticketId = (int) $id;
         $admin = Auth::user();
 
         try {
             $this->statusService->approveTicket($ticketId, $admin);
-            Response::setFlash('success', "อนุมัติรับเรื่องใบแจ้งซ่อม #{$ticketId} เรียบร้อยแล้ว (สถานะ: อนุมัติแล้ว)");
-        } catch (Exception $e) {
+            Response::setFlash('success', "อนุมัติรับเรื่องใบแจ้งซ่อม #{$ticketId} เรียบร้อยแล้ว");
+        } catch (DomainException $e) {
             Response::setFlash('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            error_log('approveTicket error: ' . $e->getMessage());
+            Response::setFlash('error', 'ไม่สามารถอนุมัติใบงานได้');
         }
 
         Response::redirect('/admin/tickets');
     }
 
-    /**
-     * Screen & Reject Ticket
-     */
     public function rejectTicket(Request $request, string $id): void
     {
-        $ticketId = (int)$id;
-        $reason = trim($request->input('reason', ''));
+        $ticketId = (int) $id;
+        $reason = trim((string) $request->input('reason', ''));
         $admin = Auth::user();
 
-        if (empty($reason)) {
+        if ($reason === '') {
             Response::setFlash('error', 'กรุณาระบุเหตุผลในการไม่อนุมัติคำขอ');
             Response::redirect('/admin/tickets');
         }
 
         try {
-            $this->statusService->transition($ticketId, 'cancelled', $admin, "Supervisor ไม่อนุมัติคำขอ: {$reason}");
+            $this->statusService->transition($ticketId, 'cancelled', $admin, "หัวหน้างานไม่อนุมัติคำขอ: {$reason}");
             Response::setFlash('warning', "ปฏิเสธคำขอใบแจ้งซ่อม #{$ticketId} เรียบร้อยแล้ว");
-        } catch (Exception $e) {
+        } catch (DomainException $e) {
             Response::setFlash('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            error_log('rejectTicket error: ' . $e->getMessage());
+            Response::setFlash('error', 'ไม่สามารถปฏิเสธใบงานได้');
         }
 
         Response::redirect('/admin/tickets');
     }
 
-    /**
-     * Assign Ticket to Technician & Set Priority / SLA
-     */
     public function assignTicket(Request $request, string $id): void
     {
-        $ticketId = (int)$id;
-        $technicianId = (int)$request->input('technician_id', 0);
-        $priority = $request->input('priority');
-        $note = trim($request->input('note', ''));
+        $ticketId = (int) $id;
+        $technicianId = (int) $request->input('technician_id', 0);
+        $priority = (string) $request->input('priority', '');
+        $note = trim((string) $request->input('note', ''));
         $admin = Auth::user();
 
         if ($technicianId <= 0) {
@@ -158,24 +153,31 @@ class AdminController
         }
 
         try {
-            $this->statusService->assignTechnician($ticketId, $technicianId, $admin, $priority, $note);
-            Response::setFlash('success', "จ่ายงานใบซ่อม #{$ticketId} ให้ช่างเทคนิคเรียบร้อยแล้ว พร้อมส่งอีเมลแจ้งเตือน");
-        } catch (Exception $e) {
+            $this->statusService->assignTechnician(
+                $ticketId,
+                $technicianId,
+                $admin,
+                $priority !== '' ? $priority : null,
+                $note !== '' ? $note : null
+            );
+            Response::setFlash('success', "จ่ายงานใบซ่อม #{$ticketId} ให้ช่างเทคนิคเรียบร้อยแล้ว");
+        } catch (DomainException $e) {
             Response::setFlash('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            error_log('assignTicket error: ' . $e->getMessage());
+            Response::setFlash('error', 'ไม่สามารถมอบหมายช่างได้');
         }
 
         Response::redirect('/admin/tickets');
     }
 
-    /**
-     * Spare Parts Inventory Management
-     */
     public function inventory(Request $request): void
     {
         $parts = $this->sparePartRepo->all();
 
         Response::view('admin/inventory', [
-            'title' => 'จัดการคลังอะไหล่และอุปกรณ์ - Spare Parts Inventory',
+            'title' => 'คลังอะไหล่และอุปกรณ์ - OpsDeck Helpdesk',
+            'pageHeading' => 'คลังอะไหล่และอุปกรณ์',
             'user' => Auth::user(),
             'parts' => $parts,
             'flash' => Response::getFlash(),
@@ -184,13 +186,20 @@ class AdminController
 
     public function storePart(Request $request): void
     {
-        $code = trim($request->input('part_code', ''));
-        $name = trim($request->input('name', ''));
-        $stock = (int)$request->input('stock_quantity', 0);
-        $price = (float)$request->input('unit_price', 0.0);
+        $code = trim((string) $request->input('part_code', ''));
+        $name = trim((string) $request->input('name', ''));
+        $stockRaw = $request->input('stock_quantity', '');
+        $priceRaw = $request->input('unit_price', '');
 
-        if (empty($code) || empty($name)) {
-            Response::setFlash('error', 'กรุณากรอกรหัสและชื่ออะไหล่');
+        if (mb_strlen($code, 'UTF-8') < 2 || mb_strlen($code, 'UTF-8') > 50 || mb_strlen($name, 'UTF-8') < 2 || mb_strlen($name, 'UTF-8') > 150) {
+            Response::setFlash('error', 'รหัสอะไหล่ (2–50 ตัว) และชื่ออะไหล่ (2–150 ตัว) ไม่ถูกต้อง');
+            Response::redirect('/admin/inventory');
+        }
+
+        $stock = (int) $stockRaw;
+        $price = (float) $priceRaw;
+        if (!is_numeric($stockRaw) || $stock < 0 || !is_numeric($priceRaw) || $price < 0) {
+            Response::setFlash('error', 'จำนวนคงเหลือและราคาต่อหน่วยต้องไม่เป็นค่าติดลบ');
             Response::redirect('/admin/inventory');
         }
 
@@ -202,8 +211,9 @@ class AdminController
                 'unit_price' => $price,
             ]);
             Response::setFlash('success', "เพิ่มอะไหล่ '{$name}' เข้าคลังเรียบร้อยแล้ว");
-        } catch (Exception $e) {
-            Response::setFlash('error', 'รหัสอะไหล่ซ้ำ หรือเกิดข้อผิดพลาด: ' . $e->getMessage());
+        } catch (\Throwable $e) {
+            error_log('storePart error: ' . $e->getMessage());
+            Response::setFlash('error', 'รหัสอะไหล่ซ้ำ หรือข้อมูลไม่ถูกต้อง');
         }
 
         Response::redirect('/admin/inventory');
@@ -211,44 +221,59 @@ class AdminController
 
     public function updatePart(Request $request, string $id): void
     {
-        $partId = (int)$id;
-        $code = trim($request->input('part_code', ''));
-        $name = trim($request->input('name', ''));
-        $stock = (int)$request->input('stock_quantity', 0);
-        $price = (float)$request->input('unit_price', 0.0);
+        $partId = (int) $id;
+        $code = trim((string) $request->input('part_code', ''));
+        $name = trim((string) $request->input('name', ''));
+        $stockRaw = $request->input('stock_quantity', '');
+        $priceRaw = $request->input('unit_price', '');
 
-        $this->sparePartRepo->update($partId, [
-            'part_code' => $code,
-            'name' => $name,
-            'stock_quantity' => $stock,
-            'unit_price' => $price,
-        ]);
+        if (mb_strlen($code, 'UTF-8') < 2 || mb_strlen($code, 'UTF-8') > 50 || mb_strlen($name, 'UTF-8') < 2 || mb_strlen($name, 'UTF-8') > 150) {
+            Response::setFlash('error', 'รหัสและชื่ออะไหล่ไม่ถูกต้อง');
+            Response::redirect('/admin/inventory');
+        }
 
-        Response::setFlash('success', 'บันทึกข้อมูลอะไหล่เรียบร้อยแล้ว');
+        $stock = (int) $stockRaw;
+        $price = (float) $priceRaw;
+        if (!is_numeric($stockRaw) || $stock < 0 || !is_numeric($priceRaw) || $price < 0) {
+            Response::setFlash('error', 'จำนวนคงเหลือและราคาต่อหน่วยต้องไม่เป็นค่าติดลบ');
+            Response::redirect('/admin/inventory');
+        }
+
+        try {
+            $this->sparePartRepo->update($partId, [
+                'part_code' => $code,
+                'name' => $name,
+                'stock_quantity' => $stock,
+                'unit_price' => $price,
+            ]);
+            Response::setFlash('success', 'บันทึกข้อมูลอะไหล่เรียบร้อยแล้ว');
+        } catch (\Throwable $e) {
+            error_log('updatePart error: ' . $e->getMessage());
+            Response::setFlash('error', 'ไม่สามารถบันทึกข้อมูลอะไหล่ได้ (รหัสอาจซ้ำ)');
+        }
+
         Response::redirect('/admin/inventory');
     }
 
     public function deletePart(Request $request, string $id): void
     {
-        $partId = (int)$id;
+        $partId = (int) $id;
         try {
             $this->sparePartRepo->delete($partId);
             Response::setFlash('success', 'ลบรายการอะไหล่เรียบร้อยแล้ว');
-        } catch (Exception) {
+        } catch (\Throwable) {
             Response::setFlash('error', 'ไม่สามารถลบได้เนื่องจากมีประวัติการเบิกใช้งานในใบงาน');
         }
         Response::redirect('/admin/inventory');
     }
 
-    /**
-     * Spare Parts Requisition Approval Console
-     */
     public function partsRequests(Request $request): void
     {
         $requests = $this->ticketPartsRepo->getPendingRequests();
 
         Response::view('admin/parts-requests', [
-            'title' => 'อนุมัติการเบิกอะไหล่ - Spare Parts Approval',
+            'title' => 'อนุมัติการเบิกอะไหล่ - OpsDeck Helpdesk',
+            'pageHeading' => 'อนุมัติการเบิกอะไหล่',
             'user' => Auth::user(),
             'requests' => $requests,
             'flash' => Response::getFlash(),
@@ -257,14 +282,17 @@ class AdminController
 
     public function approvePartRequest(Request $request, string $id): void
     {
-        $requestId = (int)$id;
+        $requestId = (int) $id;
         $admin = Auth::user();
 
         try {
             $this->statusService->approvePartRequest($requestId, $admin);
-            Response::setFlash('success', 'อนุมัติการเบิกอะไหล่และตัดสต็อกสินค้าเรียบร้อยแล้ว');
-        } catch (Exception $e) {
+            Response::setFlash('success', 'อนุมัติการเบิกอะไหล่และตัดสต็อกเรียบร้อยแล้ว');
+        } catch (DomainException $e) {
             Response::setFlash('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            error_log('approvePartRequest error: ' . $e->getMessage());
+            Response::setFlash('error', 'ไม่สามารถอนุมัติการเบิกอะไหล่ได้');
         }
 
         Response::redirect('/admin/parts-requests');
@@ -272,29 +300,30 @@ class AdminController
 
     public function rejectPartRequest(Request $request, string $id): void
     {
-        $requestId = (int)$id;
-        $reason = trim($request->input('reason', ''));
+        $requestId = (int) $id;
+        $reason = trim((string) $request->input('reason', ''));
         $admin = Auth::user();
 
         try {
-            $this->statusService->rejectPartRequest($requestId, $reason ?: 'Supervisor ไม่อนุมัติ', $admin);
+            $this->statusService->rejectPartRequest($requestId, $reason !== '' ? $reason : 'หัวหน้างานไม่อนุมัติ', $admin);
             Response::setFlash('warning', 'ปฏิเสธคำขอเบิกอะไหล่เรียบร้อยแล้ว');
-        } catch (Exception $e) {
+        } catch (DomainException $e) {
             Response::setFlash('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            error_log('rejectPartRequest error: ' . $e->getMessage());
+            Response::setFlash('error', 'ไม่สามารถปฏิเสธคำขอเบิกอะไหล่ได้');
         }
 
         Response::redirect('/admin/parts-requests');
     }
 
-    /**
-     * User Management (CRUD)
-     */
     public function users(Request $request): void
     {
         $users = $this->userRepo->all();
 
         Response::view('admin/users', [
-            'title' => 'จัดการผู้ใช้งาน - User Management',
+            'title' => 'จัดการผู้ใช้งาน - OpsDeck Helpdesk',
+            'pageHeading' => 'จัดการผู้ใช้งาน',
             'user' => Auth::user(),
             'users' => $users,
             'flash' => Response::getFlash(),
@@ -303,16 +332,27 @@ class AdminController
 
     public function storeUser(Request $request): void
     {
-        $name = trim($request->input('name', ''));
-        $email = trim($request->input('email', ''));
-        $password = $request->input('password', '');
-        $role = $request->input('role', 'user');
+        $name = trim((string) $request->input('name', ''));
+        $email = strtolower(trim((string) $request->input('email', '')));
+        $password = (string) $request->input('password', '');
+        $role = (string) $request->input('role', 'user');
 
-        if (empty($name) || empty($email) || empty($password)) {
-            Response::setFlash('error', 'กรุณากรอกข้อมูลให้ครบถ้วน');
+        if (mb_strlen($name, 'UTF-8') < 2 || mb_strlen($name, 'UTF-8') > 150) {
+            Response::setFlash('error', 'ชื่อ-นามสกุลต้องมีความยาว 2–150 ตัวอักษร');
             Response::redirect('/admin/users');
         }
-
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            Response::setFlash('error', 'รูปแบบอีเมลไม่ถูกต้อง');
+            Response::redirect('/admin/users');
+        }
+        if (strlen($password) < 8) {
+            Response::setFlash('error', 'รหัสผ่านต้องมีความยาวอย่างน้อย 8 ตัวอักษร');
+            Response::redirect('/admin/users');
+        }
+        if (!UserRole::tryFrom($role)) {
+            Response::setFlash('error', 'บทบาทผู้ใช้งานไม่ถูกต้อง');
+            Response::redirect('/admin/users');
+        }
         if ($this->userRepo->findByEmail($email)) {
             Response::setFlash('error', 'อีเมลนี้มีอยู่ในระบบแล้ว');
             Response::redirect('/admin/users');
@@ -331,14 +371,41 @@ class AdminController
 
     public function updateUser(Request $request, string $id): void
     {
-        $userId = (int)$id;
-        $name = trim($request->input('name', ''));
-        $email = trim($request->input('email', ''));
-        $role = $request->input('role', 'user');
-        $password = $request->input('password', '');
+        $userId = (int) $id;
+        $name = trim((string) $request->input('name', ''));
+        $email = strtolower(trim((string) $request->input('email', '')));
+        $role = (string) $request->input('role', 'user');
+        $password = (string) $request->input('password', '');
+
+        if (mb_strlen($name, 'UTF-8') < 2 || mb_strlen($name, 'UTF-8') > 150) {
+            Response::setFlash('error', 'ชื่อ-นามสกุลต้องมีความยาว 2–150 ตัวอักษร');
+            Response::redirect('/admin/users');
+        }
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            Response::setFlash('error', 'รูปแบบอีเมลไม่ถูกต้อง');
+            Response::redirect('/admin/users');
+        }
+        if (!UserRole::tryFrom($role)) {
+            Response::setFlash('error', 'บทบาทผู้ใช้งานไม่ถูกต้อง');
+            Response::redirect('/admin/users');
+        }
+        if ($password !== '' && strlen($password) < 8) {
+            Response::setFlash('error', 'รหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 8 ตัวอักษร');
+            Response::redirect('/admin/users');
+        }
+        if ($userId === (int) Auth::id() && $role !== 'admin') {
+            Response::setFlash('error', 'ไม่สามารถลดสิทธิ์บัญชีผู้ดูแลระบบของตนเองได้');
+            Response::redirect('/admin/users');
+        }
+
+        $existingByEmail = $this->userRepo->findByEmail($email);
+        if ($existingByEmail && (int) $existingByEmail['id'] !== $userId) {
+            Response::setFlash('error', 'อีเมลนี้ถูกใช้งานโดยบัญชีอื่นแล้ว');
+            Response::redirect('/admin/users');
+        }
 
         $data = ['name' => $name, 'email' => $email, 'role' => $role];
-        if (!empty($password)) {
+        if ($password !== '') {
             $data['password'] = $password;
         }
 
@@ -349,8 +416,8 @@ class AdminController
 
     public function deleteUser(Request $request, string $id): void
     {
-        $userId = (int)$id;
-        if ($userId === (int)Auth::id()) {
+        $userId = (int) $id;
+        if ($userId === (int) Auth::id()) {
             Response::setFlash('error', 'ไม่สามารถลบบัญชีของตนเองที่กำลังเข้าสู่ระบบอยู่ได้');
             Response::redirect('/admin/users');
         }
@@ -360,15 +427,13 @@ class AdminController
         Response::redirect('/admin/users');
     }
 
-    /**
-     * Category Management (CRUD)
-     */
     public function categories(Request $request): void
     {
         $categories = $this->categoryRepo->all();
 
         Response::view('admin/categories', [
-            'title' => 'จัดการหมวดหมู่ปัญหา - Category Management',
+            'title' => 'จัดการหมวดหมู่ - OpsDeck Helpdesk',
+            'pageHeading' => 'จัดการหมวดหมู่ปัญหา',
             'user' => Auth::user(),
             'categories' => $categories,
             'flash' => Response::getFlash(),
@@ -377,11 +442,11 @@ class AdminController
 
     public function storeCategory(Request $request): void
     {
-        $name = trim($request->input('name', ''));
-        $desc = trim($request->input('description', ''));
+        $name = trim((string) $request->input('name', ''));
+        $desc = trim((string) $request->input('description', ''));
 
-        if (empty($name)) {
-            Response::setFlash('error', 'กรุณาระบุชื่อหมวดหมู่');
+        if (mb_strlen($name, 'UTF-8') < 2 || mb_strlen($name, 'UTF-8') > 150) {
+            Response::setFlash('error', 'ชื่อหมวดหมู่ต้องมีความยาว 2–150 ตัวอักษร');
             Response::redirect('/admin/categories');
         }
 
@@ -392,9 +457,14 @@ class AdminController
 
     public function updateCategory(Request $request, string $id): void
     {
-        $categoryId = (int)$id;
-        $name = trim($request->input('name', ''));
-        $desc = trim($request->input('description', ''));
+        $categoryId = (int) $id;
+        $name = trim((string) $request->input('name', ''));
+        $desc = trim((string) $request->input('description', ''));
+
+        if (mb_strlen($name, 'UTF-8') < 2 || mb_strlen($name, 'UTF-8') > 150) {
+            Response::setFlash('error', 'ชื่อหมวดหมู่ต้องมีความยาว 2–150 ตัวอักษร');
+            Response::redirect('/admin/categories');
+        }
 
         $this->categoryRepo->update($categoryId, ['name' => $name, 'description' => $desc]);
         Response::setFlash('success', 'บันทึกการแก้ไขหมวดหมู่เรียบร้อยแล้ว');
@@ -403,14 +473,38 @@ class AdminController
 
     public function deleteCategory(Request $request, string $id): void
     {
-        $categoryId = (int)$id;
+        $categoryId = (int) $id;
         try {
             $this->categoryRepo->delete($categoryId);
             Response::setFlash('success', 'ลบหมวดหมู่เรียบร้อยแล้ว');
-        } catch (Exception) {
-            Response::setFlash('error', 'ไม่สามารถลบหมวดหมู่นี้ได้เนื่องจากมี Ticket ผูกอยู่');
+        } catch (\Throwable) {
+            Response::setFlash('error', 'ไม่สามารถลบหมวดหมู่นี้ได้เนื่องจากมีใบงานผูกอยู่');
         }
         Response::redirect('/admin/categories');
     }
-}
 
+    /**
+     * Read-only Email Notification Audit Log viewer
+     */
+    public function mailLogs(Request $request): void
+    {
+        $logFile = dirname(__DIR__, 2) . '/storage/logs/email.log';
+        $entries = [];
+
+        if (is_file($logFile)) {
+            $lines = file($logFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
+            $lines = array_slice(array_reverse($lines), 0, 100);
+            foreach ($lines as $line) {
+                $entries[] = $line;
+            }
+        }
+
+        Response::view('admin/mail-logs', [
+            'title' => 'ประวัติการส่งอีเมล - OpsDeck Helpdesk',
+            'pageHeading' => 'ประวัติการแจ้งเตือนอีเมล',
+            'user' => Auth::user(),
+            'entries' => $entries,
+            'flash' => Response::getFlash(),
+        ]);
+    }
+}

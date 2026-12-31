@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Controllers;
 
 use App\Core\Auth;
@@ -19,61 +21,73 @@ class AuthController
     public function showLogin(Request $request): void
     {
         if (Auth::check()) {
-            $this->redirectBasedOnRole(Auth::role());
+            $this->redirectBasedOnRole((string) Auth::role());
         }
 
         Response::view('auth/login', [
-            'title' => 'เข้าสู่ระบบ - Smart IT Helpdesk',
+            'title' => 'เข้าสู่ระบบ - OpsDeck Helpdesk',
             'flash' => Response::getFlash(),
         ], null);
     }
 
     public function login(Request $request): void
     {
-        $email = trim($request->input('email', ''));
-        $password = $request->input('password', '');
+        $email = strtolower(trim((string) $request->input('email', '')));
+        $password = (string) $request->input('password', '');
 
-        if (empty($email) || empty($password)) {
+        if ($email === '' || $password === '') {
             Response::setFlash('error', 'กรุณากรอกอีเมลและรหัสผ่านให้ครบถ้วน');
             Response::redirect('/login');
         }
 
+        if (Auth::isLoginRateLimited($email)) {
+            Response::setFlash('error', 'พยายามเข้าสู่ระบบผิดพลาดเกินกำหนด กรุณารอ 5 นาทีแล้วลองใหม่อีกครั้ง');
+            Response::redirect('/login');
+        }
+
         if (Auth::attempt($email, $password)) {
+            Auth::clearFailedLogins($email);
             $user = Auth::user();
-            Response::setFlash('success', "ยินดีต้อนรับคุณ {$user['name']} เข้าสู่ระบบ");
+            Response::setFlash('success', "ยินดีต้อนรับคุณ {$user['name']}");
             $this->redirectBasedOnRole($user['role']);
         } else {
+            Auth::recordFailedLogin($email);
             Response::setFlash('error', 'อีเมลหรือรหัสผ่านไม่ถูกต้อง');
             Response::redirect('/login');
         }
     }
 
-    public function quickLogin(Request $request): void
-    {
-        Response::redirect('/login');
-    }
-
     public function showRegister(Request $request): void
     {
         if (Auth::check()) {
-            $this->redirectBasedOnRole(Auth::role());
+            $this->redirectBasedOnRole((string) Auth::role());
         }
 
         Response::view('auth/register', [
-            'title' => 'ลงทะเบียนผู้ใช้งาน - Smart IT Helpdesk',
+            'title' => 'สมัครสมาชิก - OpsDeck Helpdesk',
             'flash' => Response::getFlash(),
         ], null);
     }
 
     public function register(Request $request): void
     {
-        $name = trim($request->input('name', ''));
-        $email = trim($request->input('email', ''));
-        $password = $request->input('password', '');
-        $passwordConfirm = $request->input('password_confirmation', '');
+        $name = trim((string) $request->input('name', ''));
+        $email = strtolower(trim((string) $request->input('email', '')));
+        $password = (string) $request->input('password', '');
+        $passwordConfirm = (string) $request->input('password_confirmation', '');
 
-        if (empty($name) || empty($email) || empty($password)) {
-            Response::setFlash('error', 'กรุณากรอกข้อมูลให้ครบถ้วน');
+        if (mb_strlen($name, 'UTF-8') < 2 || mb_strlen($name, 'UTF-8') > 150) {
+            Response::setFlash('error', 'ชื่อ-นามสกุลต้องมีความยาว 2–150 ตัวอักษร');
+            Response::redirect('/register');
+        }
+
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            Response::setFlash('error', 'รูปแบบอีเมลไม่ถูกต้อง');
+            Response::redirect('/register');
+        }
+
+        if (strlen($password) < 8) {
+            Response::setFlash('error', 'รหัสผ่านต้องมีความยาวอย่างน้อย 8 ตัวอักษร');
             Response::redirect('/register');
         }
 
@@ -97,24 +111,26 @@ class AuthController
         $newUser = $this->userRepo->find($userId);
         Auth::loginAs($newUser);
 
-        Response::setFlash('success', 'ลงทะเบียนสำเร็จ! ยินดีต้อนรับเข้าสู่ระบบ');
+        Response::setFlash('success', 'ลงทะเบียนสำเร็จ ยินดีต้อนรับเข้าสู่ระบบ');
         Response::redirect('/dashboard');
     }
 
     public function logout(Request $request): void
     {
         Auth::logout();
-        Response::setFlash('info', 'คุณได้ออกจากระบบเรียบร้อยแล้ว');
+        Response::setFlash('info', 'ออกจากระบบเรียบร้อยแล้ว');
         Response::redirect('/login');
     }
 
     private function redirectBasedOnRole(string $role): void
     {
         if (!empty($_SESSION['intended_url'])) {
-            $intended = $_SESSION['intended_url'];
+            $intended = (string) $_SESSION['intended_url'];
             unset($_SESSION['intended_url']);
-            Response::redirect($intended);
-            return;
+            if (Response::isSafeRedirectPath($intended)) {
+                Response::redirect($intended);
+                return;
+            }
         }
 
         match ($role) {

@@ -1,11 +1,14 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Controllers;
 
 use App\Core\Auth;
 use App\Core\EventDispatcher;
 use App\Core\Request;
 use App\Core\Response;
+use App\Enums\TicketPriority;
 use App\Repositories\TicketRepository;
 use App\Repositories\CategoryRepository;
 use App\Repositories\CommentRepository;
@@ -15,7 +18,7 @@ use App\Repositories\TicketPartsRepository;
 use App\Repositories\RepairLogRepository;
 use App\Services\TicketStatusService;
 use App\Services\FileUploadService;
-use Exception;
+use DomainException;
 
 class TicketController
 {
@@ -42,9 +45,6 @@ class TicketController
         $this->uploadService = new FileUploadService();
     }
 
-    /**
-     * User Dashboard
-     */
     public function index(Request $request): void
     {
         $user = Auth::user();
@@ -52,7 +52,8 @@ class TicketController
         $counts = $this->ticketRepo->getStatusCounts(userId: $user['id']);
 
         Response::view('user/dashboard', [
-            'title' => 'แดชบอร์ดงานแจ้งซ่อม - User Portal',
+            'title' => 'แดชบอร์ดงานแจ้งซ่อม - OpsDeck Helpdesk',
+            'pageHeading' => 'งานแจ้งซ่อมของฉัน',
             'user' => $user,
             'tickets' => $tickets,
             'counts' => $counts,
@@ -60,35 +61,46 @@ class TicketController
         ]);
     }
 
-    /**
-     * Create Ticket View
-     */
     public function create(Request $request): void
     {
         $categories = $this->categoryRepo->all();
 
         Response::view('user/create', [
-            'title' => 'เปิดใบแจ้งซ่อมบำรุง / IT Helpdesk',
+            'title' => 'เปิดใบแจ้งซ่อมใหม่ - OpsDeck Helpdesk',
+            'pageHeading' => 'เปิดใบแจ้งซ่อมใหม่',
             'user' => Auth::user(),
             'categories' => $categories,
             'flash' => Response::getFlash(),
         ]);
     }
 
-    /**
-     * Store new Ticket
-     */
     public function store(Request $request): void
     {
         $user = Auth::user();
-        $title = trim($request->input('title', ''));
-        $categoryId = (int)$request->input('category_id', 0);
-        $location = trim($request->input('location', ''));
-        $priority = $request->input('priority', 'normal');
-        $description = trim($request->input('description', ''));
+        $title = trim((string) $request->input('title', ''));
+        $categoryId = (int) $request->input('category_id', 0);
+        $location = trim((string) $request->input('location', ''));
+        $priority = (string) $request->input('priority', 'normal');
+        $description = trim((string) $request->input('description', ''));
 
-        if (empty($title) || empty($description) || empty($location) || $categoryId === 0) {
-            Response::setFlash('error', 'กรุณากรอกข้อมูลให้ครบถ้วนทุกช่อง (รวมถึงสถานที่/อาคาร/ชั้น)');
+        if (mb_strlen($title, 'UTF-8') < 3 || mb_strlen($title, 'UTF-8') > 255) {
+            Response::setFlash('error', 'หัวข้อปัญหาต้องมีความยาว 3–255 ตัวอักษร');
+            Response::redirect('/tickets/create');
+        }
+        if (mb_strlen($location, 'UTF-8') < 2 || mb_strlen($location, 'UTF-8') > 255) {
+            Response::setFlash('error', 'สถานที่ต้องมีความยาว 2–255 ตัวอักษร');
+            Response::redirect('/tickets/create');
+        }
+        if (mb_strlen($description, 'UTF-8') < 5 || mb_strlen($description, 'UTF-8') > 5000) {
+            Response::setFlash('error', 'รายละเอียดอาการต้องมีความยาว 5–5,000 ตัวอักษร');
+            Response::redirect('/tickets/create');
+        }
+        if (!TicketPriority::tryFrom($priority)) {
+            Response::setFlash('error', 'ระดับความเร่งด่วนไม่ถูกต้อง');
+            Response::redirect('/tickets/create');
+        }
+        if ($categoryId <= 0 || !$this->categoryRepo->find($categoryId)) {
+            Response::setFlash('error', 'หมวดหมู่งานซ่อมไม่ถูกต้อง');
             Response::redirect('/tickets/create');
         }
 
@@ -130,31 +142,120 @@ class TicketController
                 'ticket' => $ticketData,
             ]);
 
-            Response::setFlash('success', "เปิดใบแจ้งซ่อม #{$ticketId} เรียบร้อยแล้ว! ส่งคำขอให้ Supervisor พิจารณาอนุมัติแล้ว");
+            Response::setFlash('success', "เปิดใบแจ้งซ่อม #{$ticketId} เรียบร้อยแล้ว");
             Response::redirect("/tickets/{$ticketId}");
-        } catch (Exception $e) {
-            Response::setFlash('error', 'เกิดข้อผิดพลาด: ' . $e->getMessage());
+        } catch (DomainException $e) {
+            Response::setFlash('error', $e->getMessage());
+            Response::redirect('/tickets/create');
+        } catch (\Throwable $e) {
+            error_log('Ticket store error: ' . $e->getMessage());
+            Response::setFlash('error', 'ไม่สามารถบันทึกใบแจ้งซ่อมได้ กรุณาลองใหม่อีกครั้ง');
             Response::redirect('/tickets/create');
         }
     }
 
-    /**
-     * Ticket Tracking View
-     */
+    public function edit(Request $request, string $id): void
+    {
+        $ticketId = (int) $id;
+        $ticket = $this->ticketRepo->find($ticketId);
+        $user = Auth::user();
+
+        if (!$ticket || !$this->statusService->canViewTicket($ticket, $user)) {
+            Response::setFlash('error', 'ไม่พบใบงานหรือคุณไม่มีสิทธิ์แก้ไข');
+            Response::redirect('/dashboard');
+        }
+
+        if ($ticket['status'] !== 'pending_approval') {
+            Response::setFlash('warning', 'สามารถแก้ไขได้เฉพาะใบงานที่ยังอยู่ในสถานะ "รออนุมัติ" เท่านั้น');
+            Response::redirect("/tickets/{$ticketId}");
+        }
+
+        Response::view('user/edit', [
+            'title' => "แก้ไขใบงาน #{$ticketId} - OpsDeck Helpdesk",
+            'pageHeading' => "แก้ไขใบงาน #{$ticketId}",
+            'user' => $user,
+            'ticket' => $ticket,
+            'categories' => $this->categoryRepo->all(),
+            'flash' => Response::getFlash(),
+        ]);
+    }
+
+    public function update(Request $request, string $id): void
+    {
+        $ticketId = (int) $id;
+        $ticket = $this->ticketRepo->find($ticketId);
+        $user = Auth::user();
+
+        if (!$ticket || ($user['role'] !== 'admin' && (int) $ticket['user_id'] !== (int) $user['id'])) {
+            Response::setFlash('error', 'คุณไม่มีสิทธิ์แก้ไขใบงานนี้');
+            Response::redirect('/dashboard');
+        }
+
+        if ($ticket['status'] !== 'pending_approval') {
+            Response::setFlash('warning', 'ไม่สามารถแก้ไขได้ เนื่องจากใบงานผ่านการพิจารณาแล้ว');
+            Response::redirect("/tickets/{$ticketId}");
+        }
+
+        $title = trim((string) $request->input('title', ''));
+        $categoryId = (int) $request->input('category_id', 0);
+        $location = trim((string) $request->input('location', ''));
+        $priority = (string) $request->input('priority', 'normal');
+        $description = trim((string) $request->input('description', ''));
+
+        if (mb_strlen($title, 'UTF-8') < 3 || mb_strlen($title, 'UTF-8') > 255
+            || mb_strlen($location, 'UTF-8') < 2 || mb_strlen($location, 'UTF-8') > 255
+            || mb_strlen($description, 'UTF-8') < 5 || mb_strlen($description, 'UTF-8') > 5000
+            || !TicketPriority::tryFrom($priority)
+            || $categoryId <= 0 || !$this->categoryRepo->find($categoryId)) {
+            Response::setFlash('error', 'กรุณาตรวจสอบความถูกต้องของข้อมูลที่แก้ไขทั้งหมด');
+            Response::redirect("/tickets/{$ticketId}/edit");
+        }
+
+        try {
+            $this->ticketRepo->update($ticketId, [
+                'category_id' => $categoryId,
+                'title' => $title,
+                'location' => $location,
+                'priority' => $priority,
+                'description' => $description,
+            ]);
+
+            $this->logRepo->create([
+                'ticket_id' => $ticketId,
+                'changed_by' => $user['id'],
+                'from_status' => $ticket['status'],
+                'to_status' => $ticket['status'],
+                'note' => 'ผู้แจ้งแก้ไขรายละเอียดใบงาน',
+            ]);
+
+            Response::setFlash('success', "บันทึกการแก้ไขใบงาน #{$ticketId} เรียบร้อยแล้ว");
+            Response::redirect("/tickets/{$ticketId}");
+        } catch (\Throwable $e) {
+            error_log('Ticket update error: ' . $e->getMessage());
+            Response::setFlash('error', 'ไม่สามารถแก้ไขใบงานได้ กรุณาลองใหม่อีกครั้ง');
+            Response::redirect("/tickets/{$ticketId}/edit");
+        }
+    }
+
     public function show(Request $request, string $id): void
     {
-        $ticketId = (int)$id;
+        $ticketId = (int) $id;
         $ticket = $this->ticketRepo->find($ticketId);
 
         if (!$ticket) {
-            Response::setFlash('error', 'ไม่พบข้อมูล Ticket');
+            Response::setFlash('error', 'ไม่พบข้อมูลใบงาน');
             Response::redirect('/dashboard');
         }
 
         $user = Auth::user();
-        if ($user['role'] === 'user' && (int)$ticket['user_id'] !== (int)$user['id']) {
-            Response::setFlash('error', 'คุณไม่มีสิทธิ์เข้าดู Ticket ของผู้อื่น');
-            Response::redirect('/dashboard');
+        if (!$this->statusService->canViewTicket($ticket, $user)) {
+            Response::setFlash('error', 'คุณไม่มีสิทธิ์เข้าดูใบงานของผู้อื่น');
+            $fallback = match ($user['role']) {
+                'admin' => '/admin/dashboard',
+                'technician' => '/technician/dashboard',
+                default => '/dashboard',
+            };
+            Response::redirect($fallback);
         }
 
         $comments = $this->commentRepo->findByTicket($ticketId);
@@ -164,7 +265,8 @@ class TicketController
         $repairLog = $this->repairLogRepo->findByTicket($ticketId);
 
         Response::view('user/show', [
-            'title' => "ใบงาน #{$ticketId} - {$ticket['title']}",
+            'title' => "ใบงาน #{$ticketId} - OpsDeck Helpdesk",
+            'pageHeading' => "รายละเอียดใบงาน #{$ticketId}",
             'user' => $user,
             'ticket' => $ticket,
             'comments' => $comments,
@@ -176,16 +278,13 @@ class TicketController
         ]);
     }
 
-    /**
-     * Cancel Ticket Action (User)
-     */
     public function cancel(Request $request, string $id): void
     {
-        $ticketId = (int)$id;
-        $reason = trim($request->input('reason', ''));
+        $ticketId = (int) $id;
+        $reason = trim((string) $request->input('reason', ''));
         $user = Auth::user();
 
-        if (empty($reason)) {
+        if ($reason === '') {
             Response::setFlash('error', 'กรุณาระบุเหตุผลในการยกเลิกคำขอ');
             Response::redirect("/tickets/{$ticketId}");
         }
@@ -193,24 +292,31 @@ class TicketController
         try {
             $this->statusService->cancelTicket($ticketId, $reason, $user);
             Response::setFlash('warning', 'ยกเลิกใบแจ้งซ่อมเรียบร้อยแล้ว');
-        } catch (Exception $e) {
+        } catch (DomainException $e) {
             Response::setFlash('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            error_log('Ticket cancel error: ' . $e->getMessage());
+            Response::setFlash('error', 'ไม่สามารถยกเลิกใบงานได้ กรุณาลองใหม่อีกครั้ง');
         }
 
         Response::redirect("/tickets/{$ticketId}");
     }
 
-    /**
-     * Add Comment to Ticket
-     */
     public function addComment(Request $request, string $id): void
     {
-        $ticketId = (int)$id;
-        $body = trim($request->input('body', ''));
+        $ticketId = (int) $id;
         $user = Auth::user();
+        $ticket = $this->ticketRepo->find($ticketId);
 
-        if (empty($body) && !$request->file('image')) {
-            Response::setFlash('error', 'กรุณากรอกข้อความ');
+        if (!$ticket || !$this->statusService->canCommentOnTicket($ticket, $user)) {
+            Response::setFlash('error', 'คุณไม่มีสิทธิ์แสดงความคิดเห็นในใบงานนี้');
+            Response::redirect('/dashboard');
+        }
+
+        $body = trim((string) $request->input('body', ''));
+
+        if ($body === '' && !$request->file('image')) {
+            Response::setFlash('error', 'กรุณากรอกข้อความหรือแนบรูปภาพ');
             Response::redirect("/tickets/{$ticketId}");
         }
 
@@ -223,27 +329,27 @@ class TicketController
             $this->commentRepo->create([
                 'ticket_id' => $ticketId,
                 'user_id' => $user['id'],
-                'body' => $body ?: 'แนบรูปภาพเพิ่มเติม',
+                'body' => $body !== '' ? $body : 'แนบรูปภาพเพิ่มเติม',
                 'image_path' => $imagePath,
             ]);
 
             Response::setFlash('success', 'ส่งข้อความเรียบร้อยแล้ว');
-        } catch (Exception $e) {
-            Response::setFlash('error', 'เกิดข้อผิดพลาด: ' . $e->getMessage());
+        } catch (DomainException $e) {
+            Response::setFlash('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            error_log('Comment error: ' . $e->getMessage());
+            Response::setFlash('error', 'ไม่สามารถส่งข้อความได้ กรุณาลองใหม่อีกครั้ง');
         }
 
         Response::redirect("/tickets/{$ticketId}");
     }
 
-    /**
-     * Action Panel: Confirm Completion & Rate
-     */
     public function confirmAndRate(Request $request, string $id): void
     {
-        $ticketId = (int)$id;
+        $ticketId = (int) $id;
         $user = Auth::user();
-        $score = (int)$request->input('score', 5);
-        $feedback = trim($request->input('feedback', ''));
+        $score = (int) $request->input('score', 5);
+        $feedback = trim((string) $request->input('feedback', ''));
 
         if ($score < 1 || $score > 5) {
             Response::setFlash('error', 'คะแนนความพึงพอใจต้องอยู่ระหว่าง 1 ถึง 5 ดาว');
@@ -259,24 +365,24 @@ class TicketController
                 ratingData: ['score' => $score, 'feedback' => $feedback]
             );
 
-            Response::setFlash('success', 'ขอบพระคุณสำหรับการยืนยันปิดงานและให้คะแนนการประเมินครับ!');
-        } catch (Exception $e) {
-            Response::setFlash('error', 'ไม่สามารถปิดงานได้: ' . $e->getMessage());
+            Response::setFlash('success', 'บันทึกการยืนยันปิดงานและคะแนนความพึงพอใจเรียบร้อยแล้ว');
+        } catch (DomainException $e) {
+            Response::setFlash('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            error_log('Confirm error: ' . $e->getMessage());
+            Response::setFlash('error', 'ไม่สามารถปิดงานได้ กรุณาลองใหม่อีกครั้ง');
         }
 
         Response::redirect("/tickets/{$ticketId}");
     }
 
-    /**
-     * Action Panel: Reject Resolution (Reverts to In Progress)
-     */
     public function reject(Request $request, string $id): void
     {
-        $ticketId = (int)$id;
+        $ticketId = (int) $id;
         $user = Auth::user();
-        $reason = trim($request->input('reason', ''));
+        $reason = trim((string) $request->input('reason', ''));
 
-        if (empty($reason)) {
+        if ($reason === '') {
             Response::setFlash('error', 'กรุณาระบุเหตุผลที่ปฏิเสธผลการซ่อม');
             Response::redirect("/tickets/{$ticketId}");
         }
@@ -289,9 +395,12 @@ class TicketController
                 note: "ผู้แจ้งระบุว่าปัญหายังไม่หาย: {$reason}"
             );
 
-            Response::setFlash('warning', 'แจ้งปฏิเสธการแก้ไขแล้ว ใบงานถูกส่งกลับไปให้ช่างเข้าตรวจสอบต่อ (In Progress)');
-        } catch (Exception $e) {
-            Response::setFlash('error', 'เกิดข้อผิดพลาด: ' . $e->getMessage());
+            Response::setFlash('warning', 'ส่งใบงานกลับให้ช่างดำเนินการตรวจสอบต่อแล้ว');
+        } catch (DomainException $e) {
+            Response::setFlash('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            error_log('Reject error: ' . $e->getMessage());
+            Response::setFlash('error', 'ไม่สามารถส่งกลับใบงานได้ กรุณาลองใหม่อีกครั้ง');
         }
 
         Response::redirect("/tickets/{$ticketId}");

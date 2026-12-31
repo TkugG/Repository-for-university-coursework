@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Services;
 
 use App\Core\Database;
@@ -12,7 +14,8 @@ use App\Repositories\RatingRepository;
 use App\Repositories\RepairLogRepository;
 use App\Repositories\TicketPartsRepository;
 use App\Repositories\SparePartRepository;
-use Exception;
+use App\Repositories\UserRepository;
+use DomainException;
 
 class TicketStatusService
 {
@@ -22,6 +25,7 @@ class TicketStatusService
     private RepairLogRepository $repairLogRepo;
     private TicketPartsRepository $ticketPartsRepo;
     private SparePartRepository $sparePartRepo;
+    private UserRepository $userRepo;
     private EventDispatcher $events;
     private Database $db;
 
@@ -33,8 +37,34 @@ class TicketStatusService
         $this->repairLogRepo = new RepairLogRepository();
         $this->ticketPartsRepo = new TicketPartsRepository();
         $this->sparePartRepo = new SparePartRepository();
+        $this->userRepo = new UserRepository();
         $this->events = EventDispatcher::getInstance();
         $this->db = Database::getInstance();
+    }
+
+    /**
+     * Single Source of Truth: Can the user view this ticket?
+     */
+    public function canViewTicket(array $ticket, array $user): bool
+    {
+        $role = $user['role'] ?? 'user';
+        $userId = (int) ($user['id'] ?? 0);
+
+        if ($role === 'admin') {
+            return true;
+        }
+        if ($role === 'technician') {
+            return !empty($ticket['technician_id']) && (int) $ticket['technician_id'] === $userId;
+        }
+        return (int) ($ticket['user_id'] ?? 0) === $userId;
+    }
+
+    /**
+     * Single Source of Truth: Can the user comment on this ticket?
+     */
+    public function canCommentOnTicket(array $ticket, array $user): bool
+    {
+        return $this->canViewTicket($ticket, $user);
     }
 
     /**
@@ -44,14 +74,14 @@ class TicketStatusService
     {
         $ticket = $this->ticketRepo->find($ticketId);
         if (!$ticket) {
-            throw new Exception("ไม่พบข้อมูล Ticket #{$ticketId}");
+            throw new DomainException("ไม่พบข้อมูลใบงาน #{$ticketId}");
         }
 
         $currentStatus = TicketStatus::tryFrom($ticket['status']);
         $targetStatus = TicketStatus::tryFrom($newStatusStr);
 
         if (!$targetStatus) {
-            throw new Exception("สถานะปลายทางไม่ถูกต้อง: '{$newStatusStr}'");
+            throw new DomainException("สถานะปลายทางไม่ถูกต้อง: '{$newStatusStr}'");
         }
 
         // 1. Validate State Machine Transitions
@@ -81,11 +111,14 @@ class TicketStatusService
                 'note' => $note ?: "เปลี่ยนสถานะเป็น {$targetStatus->label()}",
             ]);
 
-            // If closed with rating
             if ($targetStatus === TicketStatus::CLOSED && !empty($ratingData)) {
+                $score = (int) ($ratingData['score'] ?? 0);
+                if ($score < 1 || $score > 5) {
+                    throw new DomainException('คะแนนความพึงพอใจต้องอยู่ระหว่าง 1 ถึง 5 ดาว');
+                }
                 $this->ratingRepo->create([
                     'ticket_id' => $ticketId,
-                    'score' => (int) $ratingData['score'],
+                    'score' => $score,
                     'feedback' => $ratingData['feedback'] ?? null,
                 ]);
             }
@@ -130,16 +163,16 @@ class TicketStatusService
     {
         $ticket = $this->ticketRepo->find($ticketId);
         if (!$ticket) {
-            throw new Exception("ไม่พบข้อมูล Ticket");
+            throw new DomainException('ไม่พบข้อมูลใบงาน');
         }
 
-        if ($actor['role'] === 'user' && (int)$ticket['user_id'] !== (int)$actor['id']) {
-            throw new Exception("คุณสามารถยกเลิกได้เฉพาะ Ticket ของตนเองเท่านั้น");
+        if ($actor['role'] === 'user' && (int) $ticket['user_id'] !== (int) $actor['id']) {
+            throw new DomainException('คุณสามารถยกเลิกได้เฉพาะใบงานของตนเองเท่านั้น');
         }
 
         $currentStatus = TicketStatus::tryFrom($ticket['status']);
         if (!$currentStatus || !$currentStatus->canCancel()) {
-            throw new Exception("ไม่สามารถยกเลิกได้ เนื่องจากช่างเริ่มปฏิบัติงานแล้ว หรือใบงานปิดไปแล้ว");
+            throw new DomainException('ไม่สามารถยกเลิกได้ เนื่องจากช่างเริ่มปฏิบัติงานแล้วหรือใบงานปิดไปแล้ว');
         }
 
         $this->transition($ticketId, 'cancelled', $actor, "ผู้แจ้งขอยกเลิกคำขอ: {$reason}");
@@ -150,7 +183,7 @@ class TicketStatusService
      */
     public function approveTicket(int $ticketId, array $actor, ?string $note = null): void
     {
-        $this->transition($ticketId, 'approved', $actor, $note ?: 'Supervisor ตรวจสอบและอนุมัติรับเรื่อง');
+        $this->transition($ticketId, 'approved', $actor, $note ?: 'หัวหน้างานตรวจสอบและอนุมัติรับเรื่อง');
     }
 
     /**
@@ -158,15 +191,31 @@ class TicketStatusService
      */
     public function assignTechnician(int $ticketId, int $technicianId, array $actor, ?string $priority = null, ?string $note = null): void
     {
-        $ticket = $this->ticketRepo->find($ticketId);
-        if (!$ticket) {
-            throw new Exception("ไม่พบข้อมูล Ticket #{$ticketId}");
+        if (($actor['role'] ?? '') !== 'admin') {
+            throw new DomainException('เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถมอบหมายงานได้');
         }
 
-        $userRepo = new \App\Repositories\UserRepository();
-        $technician = $userRepo->find($technicianId);
+        $ticket = $this->ticketRepo->find($ticketId);
+        if (!$ticket) {
+            throw new DomainException("ไม่พบข้อมูลใบงาน #{$ticketId}");
+        }
+
+        $currentStatus = TicketStatus::tryFrom($ticket['status']);
+        if (!$currentStatus || !$currentStatus->canTransitionTo(TicketStatus::ASSIGNED)) {
+            throw new DomainException("ไม่สามารถมอบหมายช่างในสถานะ '{$currentStatus?->label()}' ได้");
+        }
+
+        if ($priority !== null && $priority !== '') {
+            if (!TicketPriority::tryFrom($priority)) {
+                throw new DomainException('ระดับความเร่งด่วนไม่ถูกต้อง');
+            }
+        } else {
+            $priority = null;
+        }
+
+        $technician = $this->userRepo->find($technicianId);
         if (!$technician || $technician['role'] !== 'technician') {
-            throw new Exception("ไม่พบช่างเทคนิคที่เลือก หรือผู้ใช้ไม่ได้เป็นช่างเทคนิค");
+            throw new DomainException('ไม่พบช่างเทคนิคที่เลือก หรือผู้ใช้ไม่ได้เป็นช่างเทคนิค');
         }
 
         $this->db->beginTransaction();
@@ -179,7 +228,7 @@ class TicketStatusService
                 'changed_by' => $actor['id'],
                 'from_status' => $ticket['status'],
                 'to_status' => TicketStatus::ASSIGNED->value,
-                'note' => $note ?: "มอบหมายงานให้ {$technician['name']}" . ($priority ? " (ปรับความสำคัญเป็น: " . strtoupper($priority) . ")" : ""),
+                'note' => $note ?: "มอบหมายงานให้ {$technician['name']}" . ($priority ? ' (ปรับความสำคัญเป็น: ' . strtoupper($priority) . ')' : ''),
             ]);
 
             $this->db->commit();
@@ -199,37 +248,49 @@ class TicketStatusService
     }
 
     /**
-     * Technician Logs Repair & Resolves Ticket
+     * Technician Logs Repair & Resolves Ticket (enforces State Machine + Authorization)
      */
     public function resolveTicketWithLog(int $ticketId, array $logData, array $actor): void
     {
         $ticket = $this->ticketRepo->find($ticketId);
         if (!$ticket) {
-            throw new Exception("ไม่พบข้อมูล Ticket #{$ticketId}");
+            throw new DomainException("ไม่พบข้อมูลใบงาน #{$ticketId}");
+        }
+
+        $currentStatus = TicketStatus::tryFrom($ticket['status']);
+        $this->validateStateTransition($currentStatus, TicketStatus::RESOLVED);
+        $this->checkPermission($actor, $ticket, $currentStatus, TicketStatus::RESOLVED);
+
+        $actualHours = (float) ($logData['actual_hours'] ?? 0);
+        if ($actualHours <= 0 || $actualHours > 500) {
+            throw new DomainException('จำนวนชั่วโมงซ่อมจริงต้องอยู่ระหว่าง 0.1 ถึง 500 ชั่วโมง');
+        }
+
+        $rootCause = trim((string) ($logData['root_cause'] ?? ''));
+        $solutionNote = trim((string) ($logData['solution_note'] ?? ''));
+        if ($rootCause === '' || $solutionNote === '') {
+            throw new DomainException('กรุณาระบุสาเหตุที่แท้จริงและวิธีการแก้ไขปัญหาให้ครบถ้วน');
         }
 
         $this->db->beginTransaction();
 
         try {
-            // 1. Save repair log (root cause, solution, actual hours, proof image)
             $this->repairLogRepo->save([
                 'ticket_id' => $ticketId,
-                'root_cause' => $logData['root_cause'],
-                'solution_note' => $logData['solution_note'],
-                'actual_hours' => (float)($logData['actual_hours'] ?? 1.0),
+                'root_cause' => $rootCause,
+                'solution_note' => $solutionNote,
+                'actual_hours' => $actualHours,
                 'proof_image_path' => $logData['proof_image_path'] ?? null,
             ]);
 
-            // 2. Update status to resolved
             $this->ticketRepo->updateStatus($ticketId, TicketStatus::RESOLVED->value, 'resolved_at');
 
-            // 3. Log state change
             $this->logRepo->create([
                 'ticket_id' => $ticketId,
                 'changed_by' => $actor['id'],
                 'from_status' => $ticket['status'],
                 'to_status' => TicketStatus::RESOLVED->value,
-                'note' => "ซ่อมเสร็จสิ้น: " . substr($logData['solution_note'], 0, 100),
+                'note' => 'ซ่อมเสร็จสิ้น: ' . mb_substr($solutionNote, 0, 100, 'UTF-8'),
             ]);
 
             $this->db->commit();
@@ -247,34 +308,41 @@ class TicketStatusService
     }
 
     /**
-     * Approve Spare Part Requisition (deducts stock)
+     * Approve Spare Part Requisition with atomic stock deduction (prevents TOCTOU race).
      */
     public function approvePartRequest(int $ticketPartId, array $actor): void
     {
+        if (($actor['role'] ?? '') !== 'admin') {
+            throw new DomainException('เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถอนุมัติการเบิกอะไหล่ได้');
+        }
+
         $partUsed = $this->ticketPartsRepo->find($ticketPartId);
         if (!$partUsed) {
-            throw new Exception("ไม่พบรายการขอเบิกอะไหล่");
+            throw new DomainException('ไม่พบรายการขอเบิกอะไหล่');
         }
 
         if ($partUsed['status'] !== 'requested') {
-            throw new Exception("รายการนี้ได้รับการพิจารณาไปแล้ว");
-        }
-
-        if ($partUsed['stock_quantity'] < $partUsed['quantity']) {
-            throw new Exception("สต็อกคงเหลือไม่เพียงพอ (คงเหลือ {$partUsed['stock_quantity']} ชิ้น แต่ขอเบิก {$partUsed['quantity']} ชิ้น)");
+            throw new DomainException('รายการนี้ได้รับการพิจารณาไปแล้ว');
         }
 
         $this->db->beginTransaction();
         try {
+            $decremented = $this->sparePartRepo->decreaseStockAtomic(
+                (int) $partUsed['part_id'],
+                (int) $partUsed['quantity']
+            );
+            if (!$decremented) {
+                throw new DomainException("สต็อกคงเหลือไม่เพียงพอ (คงเหลือ {$partUsed['stock_quantity']} ชิ้น แต่ขอเบิก {$partUsed['quantity']} ชิ้น)");
+            }
+
             $this->ticketPartsRepo->updateStatus($ticketPartId, 'approved');
-            $this->sparePartRepo->decreaseStock((int)$partUsed['part_id'], (int)$partUsed['quantity']);
-            
+
             $this->logRepo->create([
                 'ticket_id' => $partUsed['ticket_id'],
                 'changed_by' => $actor['id'],
                 'from_status' => 'waiting_parts',
                 'to_status' => 'waiting_parts',
-                'note' => "Supervisor อนุมัติเบิกอะไหล่: {$partUsed['part_name']} จำนวน {$partUsed['quantity']} ชิ้น",
+                'note' => "อนุมัติเบิกอะไหล่: {$partUsed['part_name']} จำนวน {$partUsed['quantity']} ชิ้น",
             ]);
 
             $this->db->commit();
@@ -289,15 +357,23 @@ class TicketStatusService
      */
     public function rejectPartRequest(int $ticketPartId, string $reason, array $actor): void
     {
+        if (($actor['role'] ?? '') !== 'admin') {
+            throw new DomainException('เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถปฏิเสธการเบิกอะไหล่ได้');
+        }
+
         $partUsed = $this->ticketPartsRepo->find($ticketPartId);
         if (!$partUsed) {
-            throw new Exception("ไม่พบรายการขอเบิกอะไหล่");
+            throw new DomainException('ไม่พบรายการขอเบิกอะไหล่');
+        }
+
+        if ($partUsed['status'] !== 'requested') {
+            throw new DomainException('รายการนี้ได้รับการพิจารณาไปแล้ว');
         }
 
         $this->db->beginTransaction();
         try {
             $this->ticketPartsRepo->updateStatus($ticketPartId, 'rejected');
-            
+
             $this->logRepo->create([
                 'ticket_id' => $partUsed['ticket_id'],
                 'changed_by' => $actor['id'],
@@ -320,53 +396,48 @@ class TicketStatusService
         }
 
         if (!$from->canTransitionTo($to)) {
-            throw new Exception("ไม่สามารถเปลี่ยนสถานะจาก '{$from->label()}' ไปเป็น '{$to->label()}' ได้ตามกฎ State Machine");
+            throw new DomainException("ไม่สามารถเปลี่ยนสถานะจาก '{$from->label()}' ไปเป็น '{$to->label()}' ได้ตามกฎ State Machine");
         }
     }
 
     private function checkPermission(array $actor, array $ticket, ?TicketStatus $from, TicketStatus $to): void
     {
-        $role = $actor['role'];
-        $actorId = (int)$actor['id'];
+        $role = $actor['role'] ?? '';
+        $actorId = (int) ($actor['id'] ?? 0);
 
-        // Admin / Supervisor has full authority
         if ($role === 'admin') {
             return;
         }
 
-        // User rules
         if ($role === 'user') {
-            if ((int)$ticket['user_id'] !== $actorId) {
-                throw new Exception("คุณสามารถจัดการเฉพาะ Ticket ที่ตนเองเป็นผู้แจ้งเท่านั้น");
+            if ((int) $ticket['user_id'] !== $actorId) {
+                throw new DomainException('คุณสามารถจัดการเฉพาะใบงานที่ตนเองเป็นผู้แจ้งเท่านั้น');
             }
 
-            // User can cancel if not yet in repair
             if ($to === TicketStatus::CANCELLED && $from && $from->canCancel()) {
                 return;
             }
 
-            // User can confirm (closed) or reject (in_progress) when resolved
             if ($from === TicketStatus::RESOLVED && in_array($to, [TicketStatus::CLOSED, TicketStatus::IN_PROGRESS], true)) {
                 return;
             }
 
-            throw new Exception("ผู้ใช้งานทั่วไปไม่มีสิทธิ์เปลี่ยนเป็นสถานะนี้");
+            throw new DomainException('ผู้ใช้งานทั่วไปไม่มีสิทธิ์เปลี่ยนเป็นสถานะนี้');
         }
 
-        // Technician rules
         if ($role === 'technician') {
-            if ($ticket['technician_id'] && (int)$ticket['technician_id'] !== $actorId) {
-                throw new Exception("Ticket นี้ถูกมอบหมายให้ช่างเทคนิคท่านอื่นดูแลอยู่");
+            // Strictly require this ticket to be assigned to the acting technician (blocks unassigned & cross-tech takeover)
+            if (empty($ticket['technician_id']) || (int) $ticket['technician_id'] !== $actorId) {
+                throw new DomainException('คุณสามารถดำเนินการได้เฉพาะใบงานที่ได้รับมอบหมายให้คุณเท่านั้น');
             }
 
-            // Tech can change to: en_route, in_progress, waiting_parts, resolved
             if (in_array($to, [TicketStatus::EN_ROUTE, TicketStatus::IN_PROGRESS, TicketStatus::WAITING_PARTS, TicketStatus::RESOLVED], true)) {
                 return;
             }
 
-            throw new Exception("ช่างเทคนิคไม่มีสิทธิ์เปลี่ยนเป็นสถานะนี้");
+            throw new DomainException('ช่างเทคนิคไม่มีสิทธิ์เปลี่ยนเป็นสถานะนี้');
         }
 
-        throw new Exception("ไม่ได้รับอนุญาตให้ดำเนินการ");
+        throw new DomainException('ไม่ได้รับอนุญาตให้ดำเนินการ');
     }
 }
