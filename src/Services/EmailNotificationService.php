@@ -20,12 +20,7 @@ class EmailNotificationService
         $this->fromAddress = Config::get('MAIL_FROM_ADDRESS', 'support@helpdesk.local');
         $this->fromName = Config::get('MAIL_FROM_NAME', 'Smart IT Helpdesk');
 
-        $dynamicUrl = '';
-        if (isset($_SERVER['HTTP_HOST'])) {
-            $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-            $dynamicUrl = $scheme . '://' . $_SERVER['HTTP_HOST'] . \App\Core\Request::basePath();
-        }
-        $this->appUrl = rtrim($dynamicUrl ?: Config::get('APP_URL', 'http://localhost/smart-it-helpdesk'), '/');
+        $this->appUrl = rtrim((string) Config::get('APP_URL', 'http://127.0.0.1:8088'), '/');
     }
 
     /**
@@ -46,11 +41,15 @@ class EmailNotificationService
         $metaHeader = "<!-- RECIPIENT: {$toName} <{$toEmail}> | SUBJECT: {$subject} | SENT_AT: " . date('Y-m-d H:i:s') . " -->\n";
         file_put_contents($mailFile, $metaHeader . $htmlContent);
 
-        // Append to app log
+        // Append to app log (ensure directory exists)
         $appLogFile = dirname(__DIR__, 2) . '/storage/logs/email.log';
+        $appLogDir = dirname($appLogFile);
+        if (!is_dir($appLogDir)) {
+            mkdir($appLogDir, 0755, true);
+        }
         $logEntry = sprintf("[%s] [MAIL SENT via %s] To: %s <%s> | Subject: %s | File: %s\n", 
             date('Y-m-d H:i:s'), $this->mailer, $toName, $toEmail, $subject, basename($mailFile));
-        file_put_contents($appLogFile, $logEntry, FILE_APPEND);
+        file_put_contents($appLogFile, $logEntry, FILE_APPEND | LOCK_EX);
 
         if ($this->mailer === 'log') {
             return true;
@@ -80,14 +79,16 @@ class EmailNotificationService
                 $mail->Timeout = 12;
                 $mail->CharSet = 'UTF-8';
 
-                // Allow self-signed or local certificates on XAMPP Windows
-                $mail->SMTPOptions = [
-                    'ssl' => [
-                        'verify_peer' => false,
-                        'verify_peer_name' => false,
-                        'allow_self_signed' => true,
-                    ],
-                ];
+                // Only relax TLS verification when explicitly opted in for local testing
+                if (strtolower((string) Config::get('MAIL_ALLOW_SELF_SIGNED', 'false')) === 'true') {
+                    $mail->SMTPOptions = [
+                        'ssl' => [
+                            'verify_peer' => false,
+                            'verify_peer_name' => false,
+                            'allow_self_signed' => true,
+                        ],
+                    ];
+                }
 
                 $fromEmail = Config::get('MAIL_FROM_ADDRESS') ?: $this->fromAddress;
                 $fromName = Config::get('MAIL_FROM_NAME') ?: $this->fromName;

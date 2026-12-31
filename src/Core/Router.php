@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Core;
 
 class Router
@@ -46,14 +48,12 @@ class Router
                 continue;
             }
 
-            // Convert route pattern: /tickets/{id} -> #^/tickets/([^/]+)$#
             $pattern = preg_replace('/\{([a-zA-Z0-9_]+)\}/', '([^/]+)', $route['path']);
             $pattern = "#^{$pattern}$#";
 
             if (preg_match($pattern, $requestUri, $matches)) {
-                array_shift($matches); // Remove full match
+                array_shift($matches);
 
-                // Execute Middlewares
                 foreach ($route['middlewares'] as $middleware) {
                     if (is_string($middleware)) {
                         $mw = new $middleware();
@@ -79,13 +79,15 @@ class Router
             }
         }
 
-        // 404 Not Found
+        // 404 Not Found (escaped against reflected XSS)
         if ($request->isJson()) {
             Response::json(['error' => 'Endpoint not found', 'path' => $requestUri], 404);
         } else {
             http_response_code(404);
-            echo "<!DOCTYPE html><html lang='th'><head><meta charset='UTF-8'><title>404 Not Found</title><script src='https://cdn.tailwindcss.com'></script></head><body class='bg-slate-100 flex items-center justify-center min-h-screen'><div class='bg-white p-8 rounded-xl shadow-lg text-center max-w-md'><h1 class='text-6xl font-black text-indigo-600 mb-2'>404</h1><p class='text-slate-600 font-medium mb-6'>ไม่พบหน้าที่คุณต้องการเรียกดู ({$requestUri})</p><a href='/' class='px-5 py-2.5 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition'>กลับสู่หน้าหลัก</a></div></body></html>";
-            exit;
+            Response::view('errors/404', [
+                'title' => 'ไม่พบหน้าที่ต้องการ - 404',
+                'requestUri' => $requestUri,
+            ], null);
         }
     }
 }

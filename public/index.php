@@ -41,7 +41,6 @@ spl_autoload_register(function ($class) {
 require_once dirname(__DIR__) . '/src/Core/helpers.php';
 
 use App\Core\Config;
-use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\Router;
@@ -56,11 +55,13 @@ use App\Controllers\TicketController;
 use App\Controllers\TechnicianController;
 use App\Controllers\AdminController;
 use App\Controllers\ApiController;
+use App\Controllers\ProfileController;
 
 use App\Observers\TicketObserver;
 
 Config::load();
 Auth::init();
+Response::sendSecurityHeaders();
 
 // Register Observers
 $events = EventDispatcher::getInstance();
@@ -73,22 +74,45 @@ $events->listen('ticket.rejected', [$observer, 'onTicketRejected']);
 
 $request = new Request();
 
-// Serve Uploaded Files
+// Serve Uploaded Files (Authenticated + Path Traversal Protected + nosniff)
 if (str_starts_with($request->getUri(), '/uploads/')) {
+    if (!Auth::check()) {
+        if ($request->isJson()) {
+            Response::json(['error' => 'Unauthorized'], 401);
+        }
+        Response::setFlash('warning', 'กรุณาเข้าสู่ระบบเพื่อดูไฟล์แนบ');
+        Response::redirect('/login');
+    }
+
     $filename = basename($request->getUri());
-    $filePath = dirname(__DIR__) . '/storage/uploads/' . $filename;
-    if (file_exists($filePath)) {
-        $mime = mime_content_type($filePath) ?: 'application/octet-stream';
+    if (!preg_match('/^[a-zA-Z0-9._-]+$/', $filename)) {
+        http_response_code(400);
+        exit('Invalid filename');
+    }
+
+    $uploadsRoot = realpath(dirname(__DIR__) . '/storage/uploads');
+    $candidatePath = $uploadsRoot ? realpath($uploadsRoot . DIRECTORY_SEPARATOR . $filename) : false;
+
+    if ($uploadsRoot && $candidatePath && str_starts_with($candidatePath, $uploadsRoot . DIRECTORY_SEPARATOR) && is_file($candidatePath)) {
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $mime = $finfo->file($candidatePath) ?: 'application/octet-stream';
+        header('X-Content-Type-Options: nosniff');
         header("Content-Type: {$mime}");
-        readfile($filePath);
+        if (!str_starts_with($mime, 'image/')) {
+            header('Content-Disposition: attachment; filename="' . $filename . '"');
+        }
+        readfile($candidatePath);
         exit;
     }
+
+    http_response_code(404);
+    Response::view('errors/404', ['title' => 'ไม่พบไฟล์แนบ', 'requestUri' => $request->getUri()], null);
 }
 
 $router = new Router();
 
 // --- ROOT REDIRECT ---
-$router->get('/', function (Request $req) {
+$router->get('/', function () {
     if (!Auth::check()) {
         Response::redirect('/login');
     }
@@ -102,16 +126,22 @@ $router->get('/', function (Request $req) {
 // --- AUTHENTICATION ---
 $router->get('/login', [AuthController::class, 'showLogin']);
 $router->post('/login', [AuthController::class, 'login'], [CsrfMiddleware::class]);
-$router->get('/quick-login', [AuthController::class, 'quickLogin']);
 $router->get('/register', [AuthController::class, 'showRegister']);
 $router->post('/register', [AuthController::class, 'register'], [CsrfMiddleware::class]);
-$router->get('/logout', [AuthController::class, 'logout']);
+$router->post('/logout', [AuthController::class, 'logout'], [AuthMiddleware::class, CsrfMiddleware::class]);
+
+// --- PROFILE ---
+$router->get('/profile', [ProfileController::class, 'index'], [AuthMiddleware::class]);
+$router->post('/profile', [ProfileController::class, 'updateProfile'], [AuthMiddleware::class, CsrfMiddleware::class]);
+$router->post('/profile/password', [ProfileController::class, 'updatePassword'], [AuthMiddleware::class, CsrfMiddleware::class]);
 
 // --- USER ROUTES (Requester) ---
 $router->get('/dashboard', [TicketController::class, 'index'], [AuthMiddleware::class]);
 $router->get('/tickets/create', [TicketController::class, 'create'], [AuthMiddleware::class]);
 $router->post('/tickets', [TicketController::class, 'store'], [AuthMiddleware::class, CsrfMiddleware::class]);
 $router->get('/tickets/{id}', [TicketController::class, 'show'], [AuthMiddleware::class]);
+$router->get('/tickets/{id}/edit', [TicketController::class, 'edit'], [AuthMiddleware::class]);
+$router->post('/tickets/{id}/edit', [TicketController::class, 'update'], [AuthMiddleware::class, CsrfMiddleware::class]);
 $router->post('/tickets/{id}/cancel', [TicketController::class, 'cancel'], [AuthMiddleware::class, CsrfMiddleware::class]);
 $router->post('/tickets/{id}/comments', [TicketController::class, 'addComment'], [AuthMiddleware::class, CsrfMiddleware::class]);
 $router->post('/tickets/{id}/confirm', [TicketController::class, 'confirmAndRate'], [AuthMiddleware::class, CsrfMiddleware::class]);
@@ -257,13 +287,17 @@ $router->post('/admin/categories/{id}/delete', [AdminController::class, 'deleteC
     CsrfMiddleware::class
 ]);
 
+// Mail Notification Logs
+$router->get('/admin/mail-logs', [AdminController::class, 'mailLogs'], [
+    AuthMiddleware::class,
+    new RoleMiddleware('admin')
+]);
 
-
-// --- API FETCH ROUTES ---
-$router->get('/api/tickets', [ApiController::class, 'getTickets']);
-$router->get('/api/tickets/{id}', [ApiController::class, 'getTicketDetail']);
-$router->patch('/api/tickets/{id}/status', [ApiController::class, 'updateStatus']);
-$router->get('/api/stats', [ApiController::class, 'getStats']);
+// --- API FETCH ROUTES (Authenticated + CSRF on mutations) ---
+$router->get('/api/tickets', [ApiController::class, 'getTickets'], [AuthMiddleware::class]);
+$router->get('/api/tickets/{id}', [ApiController::class, 'getTicketDetail'], [AuthMiddleware::class]);
+$router->patch('/api/tickets/{id}/status', [ApiController::class, 'updateStatus'], [AuthMiddleware::class, CsrfMiddleware::class]);
+$router->get('/api/stats', [ApiController::class, 'getStats'], [AuthMiddleware::class]);
 
 // Dispatch
 $router->dispatch($request);
