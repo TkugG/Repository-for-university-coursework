@@ -1,0 +1,16 @@
+Options -Indexes
+DirectoryIndex index.php
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    # Block dotfiles (.env, .git, .htaccess)
+    RewriteRule "(^|/)\." - [F,L]
+    # Block internal directories
+    RewriteRule "^(config|classes|database|storage|tests|includes)(/|$)" - [F,L]
+    # Block sensitive file extensions
+    RewriteRule "\.(sql|md|env|example|log)$" - [F,L,NC]
+</IfModule>
+
+<FilesMatch "(^\.|\.(sql|md|env|example|log)$)">
+    Require all denied
+</FilesMatch>
