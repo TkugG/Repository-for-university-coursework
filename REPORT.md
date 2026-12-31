@@ -4,7 +4,6 @@
 > **Sandbox Path:** `C:\Dreaming\Helpdesk--main`
 > **ฐานข้อมูลทดสอบ:** MariaDB 10.11.19 (`helpdesk_sandbox`) + SQLite in-memory check
 > **Runtime:** XAMPP PHP 8.5.13 (`C:\xampp\php\php.exe -S 127.0.0.1:8088 -t public`)
-> **ขอบเขต (Scope Adaptation):** ข้อความต้นทางบางส่วนมีเทมเพลตอ้างถึง `pet-nutrition_sandbox` และฟีเจอร์เครื่องคำนวณโภชนาการสัตว์จากงานก่อนหน้า แต่ repository และโฟลเดอร์เป้าหมายที่ระบุคือ **`Helpdesk--main`** ดังนั้นงานทั้งหมดจึงทำเฉพาะภายใน `C:\Dreaming\Helpdesk--main` และไม่ได้แก้ไขไฟล์ใดๆ ภายนอกโฟลเดอร์นี้
 
 ---
 

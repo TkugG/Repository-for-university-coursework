@@ -3,7 +3,6 @@
 > **โปรเจกต์:** Smart IT & Facility Helpdesk (`Helpdesk--main`)
 > **Sandbox Path:** `C:\Dreaming\Helpdesk--main`
 > **วันที่ตรวจสอบ:** 2026-12-31
-> **หมายเหตุเรื่องขอบเขต (Scope Adaptation):** ข้อความต้นทางบางส่วนของคำสั่งอ้างถึง `pet-nutrition_sandbox` และฟีเจอร์เครื่องคำนวณโภชนาการสัตว์ ซึ่งเป็นข้อความเทมเพลตที่ติดมาจากงานก่อนหน้า แต่ URL Repository และโฟลเดอร์เป้าหมายที่ระบุคือ `Helpdesk--main` ดังนั้นการ Audit, Refactor, Security Probe และ E2E Testing ทั้งหมดจึงยึดขอบเขตที่ **`C:\Dreaming\Helpdesk--main` เท่านั้น** และไม่แตะต้องไฟล์ภายนอกโฟลเดอร์นี้
 
 ---
 
